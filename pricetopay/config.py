@@ -3,13 +3,15 @@ import os
 import tomllib
 from pathlib import Path
 
+from . import checks
+
 DEFAULT = {
     "data": "data",
     "timezone": "Europe/Berlin",
     "quiet": ["21:30", "08:00"],
     "contact": "contact via repository",   # the SEC asks automated clients to say who they are
     "yearly_return": 0.09,
-    "prices": {"source": "alpaca", "env": ""},
+    "prices": {"source": "alpaca", "env": "", "file": ""},
     "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
     "backup": {"git": False},
     "readers": [],
@@ -32,6 +34,10 @@ def env_file(path):
 def load(path):
     path = Path(os.path.expanduser(path)).resolve()
     given = tomllib.loads(path.read_text()) if path.exists() else {}
+    odd = [k for k in given if k not in DEFAULT] + [f"{a}.{b}" for a in DEFAULT if isinstance(DEFAULT[a], dict) and isinstance(given.get(a), dict)
+                                                    for b in given[a] if b not in DEFAULT[a]]
+    if odd:
+        raise checks.Mistake(f"{path}: I don't know the setting {', '.join(odd)}")
     c = {**DEFAULT, **given}
     for k in ("prices", "messages", "limits", "backup"):
         c[k] = {**DEFAULT[k], **given.get(k, {})}
@@ -42,6 +48,7 @@ def load(path):
         c["prices"]["file"] = str(f if f.is_absolute() else path.parent / f)
     c["data"].mkdir(parents=True, exist_ok=True)
     c["file"] = path
+    checks.settings(c)
     return c
 
 

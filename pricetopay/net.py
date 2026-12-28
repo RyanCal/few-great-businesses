@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -15,6 +16,14 @@ class Offline(Exception):
     """Every try failed. The caller keeps its work and tries again later."""
 
 
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """Keys go to the host they are for. A redirect to another host is not followed."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class Net:
     def __init__(self, user_agent, per_second=4, tries=4, timeout=40, sleep=time.sleep, opener=None):
         self.user_agent = user_agent
@@ -22,7 +31,7 @@ class Net:
         self.tries = tries
         self.timeout = timeout
         self._sleep = sleep
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or urllib.request.build_opener(_SameHost).open
         self._lock = threading.Lock()
         self._last = {}
         self._closed = {}      # host -> until when not to ask it again

@@ -114,6 +114,8 @@ class Number:
     value: float
     parts: list            # [(sign, tag, start, end, value, accession)]
     restated: float = 0.0  # how far last year's part moved since it was first reported, as a share of the twelve months
+    absent: bool = False   # not in the report at all, counted as zero
+    gap: float = 0.0       # this year's part is there and last year's isn't, or the other way round: the lone part
 
 
 def _choices(rule):
@@ -133,11 +135,12 @@ def _tag(t):
 class Book:
     """The reports of one company, as known on one day."""
 
-    def __init__(self, reports, tags=None):
+    def __init__(self, reports, tags=None, currency=None):
         # an amendment without the statements (a 10-K/A with only part III) holds no figures
         self.reports = sorted((r for r in reports if len(r.facts) > 50),
                               key=lambda r: (r.end, r.filing.accepted), reverse=True)
         self.tags = tags or {}
+        self.currency = currency      # figures in any other money are not taken
         if not self.reports:
             raise Unclear("no report with figures")
         self.now = self.reports[0]
@@ -149,6 +152,21 @@ class Book:
         if key in self.tags:
             return self.tags[key]
         return FLOWS.get(key) or BALANCES.get(key) or (SHARES if key == "shares" else [key])
+
+    def older(self, back, near=25):
+        """The same book as it stood `back` years before the newest report."""
+        want = D(self.now.end) - timedelta(days=round(365.25 * back))
+        older = [r for r in self.reports if (D(r.end) - want).days <= near]
+        if not older or (want - D(older[0].end)).days > near:
+            raise Unclear(f"no report from {back} year{'s' if back > 1 else ''} before {self.now.end}")
+        return Book(older, self.tags, self.currency)
+
+    def unit(self, key):
+        if key == "shares":
+            return "shares"
+        if key == "earnings_a_share":
+            return f"{self.currency}/shares" if self.currency else None
+        return self.currency if key in FLOWS or key in BALANCES or key in self.tags else None
 
     # -- pieces ---------------------------------------------------------------
 
@@ -169,7 +187,7 @@ class Book:
             got = []
             for t in option:
                 tag, dims, sign = _tag(t)
-                f = r.pick(tag, dims, **kw)
+                f = r.pick(tag, dims, unit=self.unit(key), **kw)
                 if f is not None:
                     got.append((sign, f))
             if got and (add or len(got) == len(option)):
@@ -187,13 +205,12 @@ class Book:
     def twelve(self, key, back=0):
         """Last twelve months. back=1 gives the twelve months a year earlier, where the reports allow it."""
         if back:
-            older = [r for r in self.reports if (D(self.now.end) - D(r.end)).days >= 350]
-            return Book(older, self.tags).twelve(key, back - 1)
+            return self.older(back).twelve(key)
         y = self.year
         whole = self._get(y, key, days=self._year_days(y))
         if whole is None:
             if key in MAY_BE_MISSING:
-                return Number(0.0, [])
+                return Number(0.0, [], absent=True)
             raise Unclear(f"{y.id}: no yearly figure for {key}")
         value, used = whole
         parts = [(s, f.tag, f.start, f.end, f.value, y.id) for s, f in used]
@@ -205,10 +222,12 @@ class Book:
         last_end = _year_before(n.end)
         old = self._get(n, key, end=last_end, days=days, near=8)
         if cur is None and old is None and key in MAY_BE_MISSING:
-            return Number(value, parts)
+            return Number(value, parts)        # small lines often stand in the yearly report only
+        gap = 0.0
         if cur is None or old is None:
             if key in MAY_BE_MISSING:
                 cur, old = cur or (0.0, []), old or (0.0, [])
+                gap = cur[0] + old[0]
             else:
                 raise Unclear(f"{n.id}: no {'current' if cur is None else 'year-ago'} figure for {key}")
         total = value + cur[0] - old[0]
@@ -221,7 +240,7 @@ class Book:
                 if first is not None and total:
                     moved = (old[0] - first[0]) / abs(total)
                 break
-        return Number(total, parts, moved)
+        return Number(total, parts, moved, gap=gap)
 
     def quarter(self, key, r=None):
         """The three months of the newest (or a given) report."""
@@ -253,7 +272,7 @@ class Book:
         got = self._get(r, key)
         if got is None:
             if key in MAY_BE_MISSING:
-                return Number(0.0, [])
+                return Number(0.0, [], absent=True)
             raise Unclear(f"{r.id}: no figure for {key}")
         return Number(got[0], [(s, f.tag, f.start, f.end, f.value, r.id) for s, f in got[1]])
 

@@ -1,0 +1,175 @@
+"""Mistakes in a file, found before they become a price. Every message says what to change."""
+import re
+from datetime import date
+
+
+STATUS = ("great", "becoming", "no-price", "out")
+MODELS = ("free-cash-flow", "insurer", "broker", "heavy-investor")
+KINDS = ("one-off", "every-year", "until-next-report")
+METRICS = {"sales_growth", "sales_growth_3y", "gross_margin", "operating_margin", "fcf_margin", "fcf_per_share", "fcf_per_share_growth",
+           "return_on_capital", "return_on_new_money_3y", "share_count_growth", "share_pay_to_sales", "equipment_to_sales",
+           "research_to_sales", "net_debt_to_fcf", "proven_tests_met", *(f"proven_test_{i}" for i in range(1, 10))}
+OPS = (">=", ">", "<=", "<")
+
+
+class Mistake(ValueError):
+    pass
+
+
+def num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
+
+
+def day(v):
+    try:
+        return isinstance(v, str) and len(v) == 10 and bool(date.fromisoformat(v))
+    except ValueError:
+        return False
+
+
+def goals(L, where):
+    out, seen = [], set()
+
+    def bad(g, what):
+        out.append(f"{where}, goal {g.get('id', '?')!r}: {what}")
+    for g in L:
+        if not g.get("id") or g["id"] in seen:
+            bad(g, "needs an id of its own")
+        seen.add(g.get("id"))
+        if not g.get("say"):
+            bad(g, "needs `say`, the goal in words")
+        if not num(g.get("points", 0)) or g.get("points", 0) < 0:
+            bad(g, "`points` has to be a number, zero or more")
+        if not isinstance(g.get("times", 1), int) or g.get("times", 1) < 1:
+            bad(g, "`times` has to be a whole number, 1 or more")
+        if g.get("by") and not day(g["by"]):
+            bad(g, "`by` has to be a day like 2028-12-31")
+        lost = g.get("lost_when")
+        if g.get("kind") == "read":
+            if not g.get("question"):
+                bad(g, "a goal of kind `read` needs a `question`")
+        elif g.get("kind") == "number":
+            if g.get("metric") not in METRICS and not str(g.get("metric", "")).startswith("tag:"):
+                bad(g, f"doesn't know the metric {g.get('metric')!r}")
+            if g.get("op") not in OPS or not num(g.get("value")):
+                bad(g, "needs `op` (>=, >, <= or <) and a number as `value`")
+            if g.get("over", "ttm") not in ("quarter", "ttm", "year"):
+                bad(g, "`over` has to be quarter, ttm or year")
+            if lost and (lost.get("op") not in OPS or not num(lost.get("value"))):
+                bad(g, "`lost_when` needs `op` and `value`")
+        else:
+            bad(g, "`kind` has to be number or read")
+    return out
+
+
+def scale_file(s):
+    out = []
+    rows = s.get("margin_by_points") or []
+    if len(rows) < 2 or not all(len(r) == 2 and num(r[0]) and num(r[1]) and 0 <= r[1] < 1 for r in rows):
+        out.append("scale: `margin_by_points` needs two rows or more of [points, margin], a margin like 0.30")
+    elif any(b[1] > a[1] for a, b in zip(sorted(rows), sorted(rows)[1:])):
+        out.append("scale: more points must never ask for a bigger margin")
+    up, down = s.get("move_up") or {}, s.get("move_down") or {}
+    if not num(up.get("points")) or not num(down.get("points")) or down["points"] >= up["points"]:
+        out.append("scale: `move_up` and `move_down` need `points`, and going down has to sit below going up")
+    if s.get("move_on", "report") not in ("report", "year"):
+        out.append("scale: `move_on` has to be report or year")
+    out += goals(s.get("goals", []), "scale")
+    if out:
+        raise Mistake("; ".join(out))
+
+
+def company_file(c, scale=None):
+    from .watch import Refused
+    if not isinstance(c, dict):
+        raise Refused("the file holds no company")
+    t, out = c.get("ticker", "?"), []
+
+    def need(ok, what):
+        if not ok:
+            out.append(what)
+    for k in ("ticker", "name", "cik", "status", "model", "review", "cases", "why"):
+        need(k in c, f"`{k}` is missing")
+    if out:
+        raise Refused(f"{t}: " + "; ".join(out))
+    need(re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", str(t)), "`ticker` has to be in capitals, as the exchange writes it")
+    need(isinstance(c["cik"], int), "`cik` has to be the company's number at the SEC, without quotes")
+    need(c["status"] in STATUS, f"`status` has to be one of {', '.join(STATUS)}")
+    need(c["model"] in MODELS, f"`model` has to be one of {', '.join(MODELS)}")
+    need(num(c.get("round_to", 5)) and c.get("round_to", 5) > 0, "`round_to` has to be above zero")
+    r = c["review"]
+    f = r.get("filing") or {}
+    need(day(r.get("date")), "`review.date` has to be a day like 2026-12-28")
+    need(re.fullmatch(r"\d{10}-\d\d-\d{6}", str(f.get("accession"))), "`review.filing.accession` has to look like 0001234567-26-000123")
+    need(day(f.get("period_end")), "`review.filing.period_end` has to be a day")
+    if c["model"] != "heavy-investor":
+        need(num(r.get("start")), "`review.start` has to be a number, a share")
+        need(num(r.get("net", 0)), "`review.net` has to be a number, a share")
+    need(r.get("floor") is None or (num(r["floor"]) and 0 <= r["floor"] < 0.3), "`review.floor` is a yield like 0.0503")
+    for k in ("adjustments", "net_adjustments", "own_funds_adjustments"):
+        names = set()
+        for a in r.get(k, []):
+            n = a.get("name")
+            need(n and n not in names, f"every step in `{k}` needs a name of its own")
+            names.add(n)
+            need(a.get("kind") in KINDS, f"step {n!r}: `kind` has to be one of {', '.join(KINDS)}")
+            if "by_quarter" in a:
+                need(all(day(q) and num(v) for q, v in a["by_quarter"].items()), f"step {n!r}: `by_quarter` needs days and numbers")
+            else:
+                need(num(a.get("millions")), f"step {n!r}: `millions` has to be a number")
+                need(a.get("kind") != "one-off" or day(a.get("quarter_end")), f"step {n!r}: a one-off needs `quarter_end`")
+    for name in ("low", "middle", "high"):
+        k = c["cases"].get(name)
+        if not isinstance(k, dict):
+            out.append(f"`cases.{name}` is missing")
+            continue
+        for g, lo, hi in (("g1", -0.5, 0.5), ("g2", -0.5, 0.5), ("forever", -0.2, 0.05), ("lost", 0, 1)):
+            v = k.get(g, 0 if g == "lost" else None)
+            need(num(v) and lo <= v <= hi, f"`cases.{name}.{g}` has to lie between {lo} and {hi}; 7% is 0.07")
+    m = c.get("market_multiple")
+    need(m is None or (num(m) and 0 < m < 200), "`market_multiple` has to be a number above zero, or null")
+    mg = c.get("margin", {"rule": "none"})
+    need(mg.get("rule") in ("none", "fixed", "scale"), "`margin.rule` has to be none, fixed or scale")
+    if mg.get("rule") == "fixed":
+        need(num(mg.get("value")) and 0 <= mg["value"] < 1, "`margin.value` has to be like 0.30")
+    if mg.get("rule") == "scale":
+        need(scale, "the margin rule is `scale`, and there is no scale.json in the data folder")
+        need(num(c.get("base_points", 0)) and 0 <= c.get("base_points", 0) <= 100, "`base_points` has to lie between 0 and 100")
+    for e in c.get("events", []):
+        need(e.get("kind") in ("dividend", "split") and day(e.get("date")), "every event needs `kind` (dividend or split) and `date`")
+        need(num(e.get("amount" if e.get("kind") == "dividend" else "ratio")), f"event of {e.get('date')}: the number is missing")
+    if c["model"] in ("insurer", "broker", "heavy-investor"):
+        key = {"insurer": "insurer", "broker": "broker", "heavy-investor": "heavy"}[c["model"]]
+        need(isinstance(c.get(key), dict), f"the model needs `{key}`")
+    out += goals(c.get("goals", []), "file")
+    if out:
+        raise Refused(f"{t}: " + "; ".join(out))
+
+
+def settings(c):
+    """c is the finished config."""
+    from zoneinfo import ZoneInfo
+    out = []
+    try:
+        ZoneInfo(c["timezone"])
+    except Exception:
+        out.append(f"timezone {c['timezone']!r} is not known; write it like Europe/Berlin")
+    q = c["quiet"]
+    if not (isinstance(q, list) and len(q) == 2 and all(re.fullmatch(r"[0-2]\d:[0-5]\d", str(x)) for x in q)):
+        out.append('quiet has to be two times, like ["21:30", "08:00"]')
+    if not num(c["yearly_return"]) or not 0.01 < c["yearly_return"] < 0.5:
+        out.append("yearly_return has to be like 0.09")
+    for k, v in c["limits"].items():
+        if not num(v) or not 0 < v < 1:
+            out.append(f"limits.{k} has to lie between 0 and 1; 15% is 0.15")
+    if c["messages"]["to"] not in ("print", "telegram"):
+        out.append(f"messages.to has to be print or telegram, not {c['messages']['to']!r}")
+    if c["messages"]["to"] == "telegram" and not c["messages"]["env"]:
+        out.append("messages.env has to name the file with the bot's key")
+    if c["prices"]["source"] not in ("alpaca", "file"):
+        out.append("prices.source has to be alpaca or file")
+    for r in c["readers"]:
+        if not (isinstance(r, dict) and r.get("name") and isinstance(r.get("command"), list) and r["command"]):
+            out.append("every reader needs a name and a command, a list like [\"claude\", \"-p\"]")
+    if out:
+        raise Mistake(f"{c['file']}: " + "; ".join(out))

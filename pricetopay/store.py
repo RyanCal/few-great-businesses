@@ -41,6 +41,11 @@ def now():
     return datetime.now(timezone.utc).replace(microsecond=0)
 
 
+def clean(text):
+    """Broken characters from a report must not stop a message."""
+    return text.encode("utf-8", "replace").decode()
+
+
 class Store:
     def __init__(self, path, clock=now):
         self.clock = clock
@@ -127,11 +132,11 @@ class Store:
     def say(self, key, text, urgent=False):
         """Queue a message. The same key is never said twice."""
         return self.run("INSERT OR IGNORE INTO message(key,at,text,urgent) VALUES(?,?,?,?)",
-                        key, self.stamp, text, int(urgent)).rowcount == 1
+                        key, self.stamp, clean(text), int(urgent)).rowcount == 1
 
     def say_more(self, key, start, text):
         """Add to a message that hasn't gone out yet. Without one, make a new message that begins with `start`."""
-        if self.run("UPDATE message SET text=text||? WHERE key=? AND sent IS NULL", "\n\n" + text, key).rowcount:
+        if self.run("UPDATE message SET text=text||? WHERE key=? AND sent IS NULL", "\n\n" + clean(text), key).rowcount:
             return True
         return self.say(key + ":more", start + "\n\n" + text)
 
@@ -140,6 +145,11 @@ class Store:
     def add_job(self, key, kind, ticker, body):
         return self.run("INSERT OR IGNORE INTO job(key,kind,ticker,body,created) VALUES(?,?,?,?,?)",
                         key, kind, ticker, json.dumps(body, ensure_ascii=False), self.stamp).rowcount == 1
+
+    def leave_job(self, job_id, state, result, note=None):
+        """'done', or 'owner' when only the owner can settle it. An owner's job stays on the list."""
+        self.run("UPDATE job SET state=?, finished=?, lease_until=NULL, worker=NULL, result=?, note=? WHERE id=?",
+                 state, self.stamp if state == "done" else None, json.dumps(result, ensure_ascii=False), note, job_id)
 
     def take_job(self, worker, minutes=40, kind=None):
         """Hand out the oldest job that is due. A worker that dies loses it when its time is up."""
@@ -159,10 +169,6 @@ class Store:
         """Not done: it stays in the queue, however often it fails."""
         self.run("UPDATE job SET state='waiting', worker=NULL, lease_until=NULL, next_try=?, note=? WHERE id=?",
                  (self.clock() + timedelta(minutes=wait_minutes)).isoformat(), note[:500], job_id)
-
-    def finish_job(self, job_id, result, note=None):
-        self.run("UPDATE job SET state='done', finished=?, lease_until=NULL, result=?, note=? WHERE id=?",
-                 self.stamp, json.dumps(result, ensure_ascii=False), note, job_id)
 
     # -- steps ---------------------------------------------------------------------------
 

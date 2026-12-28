@@ -6,10 +6,13 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import __version__, config, goals, messages, quotes, rates, reader, watch
+from . import __version__, checks, config, goals, messages, quotes, rates, reader, watch
+from .figures import Unclear
+from .net import Offline
 from .store import Store
 
 DISCLAIMER = ("This is a calculation, not advice. It can be wrong, and so can the figures and the AI that read them. "
@@ -18,7 +21,11 @@ DISCLAIMER = ("This is a calculation, not advice. It can be wrong, and so can th
 
 def scale_of(cfg):
     p = cfg["data"] / "scale.json"
-    return json.loads(p.read_text()) if p.exists() else None
+    if not p.exists():
+        return None
+    scale = json.loads(p.read_text())
+    checks.scale_file(scale)
+    return scale
 
 
 def once_at_a_time(cfg, name):
@@ -120,8 +127,14 @@ def cmd_status(cfg, store, a):
             if not r or r["state"] != "met":
                 print(f"        {(r['state'] if r else 'open'):7}{g['say'][:90]}  ({r['note'] if r else 'not checked yet'})")
     jobs = store.all("SELECT * FROM job WHERE state!='done' ORDER BY created")
-    print(f"\n{len(jobs)} reports wait to be read")
+    yours = [j for j in jobs if j["state"] == "owner"]
+    if yours:
+        print("\nLeft to you: " + "; ".join(f"{j['ticker']}, {(j['note'] or '')[:80]}" for j in yours)
+              + "\n  Look at the report, then `accept TICKER`, or `jobs --id N --answer FILE`, or `add` a new company file")
+    print(f"\n{len(jobs) - len(yours)} reports wait to be read")
     for j in jobs:
+        if j["state"] == "owner":
+            continue
         age = store.clock() - datetime.fromisoformat(j["created"])
         print(f"  {j['ticker']:6}{j['key']}  {age.days}d {age.seconds // 3600}h old, {j['tries']} tries  {(j['note'] or '')[:80]}")
     print()
@@ -145,11 +158,17 @@ def cmd_jobs(cfg, store, a):
     """Write waiting reports as files any AI or person can work from, or take an answer back in."""
     if a.answer:
         job = store.one("SELECT * FROM job WHERE id=?", a.id)
+        if job is None:
+            print(f"there is no job {a.id}. `jobs` lists them")
+            return 1
         body = json.loads(job["body"])
         from . import text
         words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
-        clean, dropped = reader.check_answer(reader.answer_in(Path(a.answer).read_text()), words, body)
-        print(reader.apply(store, cfg, job, a.by, clean, dropped, scale_of(cfg)), "dropped:", dropped)
+        answer, dropped = reader.check_answer(reader.answer_in(Path(a.answer).read_text()), words, body)
+        if dropped:
+            print("Not taken. Nothing has changed. What's wrong:\n- " + "\n- ".join(dropped))
+            return 1
+        print(reader.apply(store, cfg, a.id, a.by, answer, [], scale_of(cfg)))
         return 0
     from . import text
     out = cfg["data"] / "jobs"
@@ -160,6 +179,20 @@ def cmd_jobs(cfg, store, a):
         p = out / f"{j['id']}-{j['ticker']}.md"
         p.write_text(reader.prompt_of(body, words, cfg["reader_text"]))
         print(p)
+    return 0
+
+
+def cmd_accept(cfg, store, a):
+    """Say yes to the newest report of a company, when the watch left the last step to you."""
+    print(reader.accept(store, cfg, a.ticker, a.by, scale_of(cfg)))
+    export(cfg, store)
+    return 0
+
+
+def cmd_clear(cfg, store, a):
+    """Tell the watch that a sudden move in a share price was real, and no split."""
+    store.mark(f"doubt:{a.ticker}", "")
+    print("clear")
     return 0
 
 
@@ -181,12 +214,23 @@ def cmd_health(cfg, store, a):
 
 def health(cfg, store):
     now, out = store.clock(), []
-    for name, hours, words in (("prices", 100, "share prices"), ("reports", 30, "new reports from the SEC"),
-                               ("rates", 120, "interest rates")):
-        r = store.one("SELECT * FROM step WHERE name=?", name)
+    steps = {r["name"]: r for r in store.all("SELECT * FROM step")}
+    tickers = [c["ticker"] for c in store.companies("great", "becoming", "no-price")]
+
+    def silent(name, hours):
+        r = steps.get(name)
         last = datetime.fromisoformat(r["last_ok"]) if r and r["last_ok"] else None
-        if last is None or now - last > timedelta(hours=hours):
-            out.append(f"{words}: nothing fetched since {last.date() if last else 'the start'}" + (f" ({r['note'][:140]})" if r and r["note"] else ""))
+        return (last is None or now - last > timedelta(hours=hours)), last, (r["note"] if r else "") or ""
+    for name, hours, words in (("prices", 100, "share prices"), ("reports", 30, "new reports from the SEC")):
+        bad = [t for t in tickers if silent(f"{name} {t}", hours)[0]]
+        if bad and len(bad) == len(tickers):
+            _, last, note = silent(f"{name} {bad[0]}", hours)
+            out.append(f"{words}: nothing fetched since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))
+        elif bad:
+            out.append(f"{words} for {', '.join(bad)}: nothing fetched for a while ({silent(f'{name} {bad[0]}', hours)[2][:140]})")
+    no, last, note = silent("rates", 120)
+    if no:
+        out.append(f"interest rates: nothing fetched since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))
     b = store.one("SELECT * FROM step WHERE name='backup'")
     if b and b["fails"] >= 3:
         out.append(f"backups: the last {b['fails']} failed ({(b['note'] or '')[:140]})")
@@ -252,7 +296,8 @@ def cmd_check(cfg, store, a):
         body = json.loads(b["body"])
         x, p, m, base, margin = watch.work_out(store, cfg, c, b["accession"], scale, confirmed=b["state"] == "confirmed",
                                                floor=body.get("floor") or c["review"].get("floor") or watch._floor(store))
-        same = p.buy == b["new"]
+        # after a split the price in use isn't rounded to the usual step
+        same = p.buy == b["new"] or b["cause"] == "split" and p.raw and abs(p.raw / b["raw"] - 1) < 0.002
         bad += not same
         print(f"{c['ticker']:6}{watch.money(b['new']):>8} {'same' if same else 'NOW ' + watch.money(p.buy)}")
     return 1 if bad else 0
@@ -293,7 +338,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
                      ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check),
-                     ("backup", cmd_backup), ("demo", cmd_demo)):
+                     ("accept", cmd_accept), ("clear", cmd_clear), ("backup", cmd_backup), ("demo", cmd_demo)):
         p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
         p.set_defaults(fn=fn)
         if name == "run":
@@ -304,8 +349,10 @@ def main(argv=None):
             p.add_argument("files", nargs="+")
             p.add_argument("--rates", action="store_true", help="fetch the interest rates again first")
             p.add_argument("--back", action="store_true", help="take a file that stands on an older report than the watch does")
-        if name == "history":
-            p.add_argument("ticker")
+        if name in ("history", "accept", "clear"):
+            p.add_argument("ticker", type=str.upper)
+        if name == "accept":
+            p.add_argument("--by", default="the owner")
         if name == "jobs":
             p.add_argument("--id", type=int)
             p.add_argument("--answer", help="a file with the reader's JSON answer")
@@ -315,9 +362,12 @@ def main(argv=None):
         return a.fn(None, None, a)
     if not Path(a.config).expanduser().exists():
         ap.error(f"no settings at {a.config}: copy examples/config.toml, or try `demo`, which needs none")
-    cfg = config.load(a.config)
-    store = Store(cfg["data"] / "watch.db")
-    return a.fn(cfg, store, a)
+    try:
+        cfg = config.load(a.config)
+        return a.fn(cfg, Store(cfg["data"] / "watch.db"), a)
+    except (checks.Mistake, watch.Refused, Unclear, Offline, tomllib.TOMLDecodeError, json.JSONDecodeError, FileNotFoundError) as e:
+        print(f"{type(e).__name__}: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

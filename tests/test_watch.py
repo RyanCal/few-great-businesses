@@ -82,7 +82,7 @@ class Reports(Case):
     def test_leans_low_until_read(self):
         w = self.world()
         from datetime import date
-        w.q[date(2026, 12, 31)]["cfo"] *= 1.35          # cash jumps, profit doesn't
+        w.q[date(2026, 12, 31)]["cfo"] *= 1.2          # cash jumps, profit doesn't
         self.add(w)
         w.go("2027-02-25")
         self.look(w)
@@ -267,15 +267,24 @@ class Answers(Case):
         w = self.ready()
         self.read(w, yes({**GOOD, "new_steps": [{"name": "windfall", "millions": 400, "kind": "every-year", "quote": "we will earn far more"}]}))
         self.assertEqual(w.store.company("EXMP")["review"]["adjustments"], [])
-        self.assertIn("without a matching quote", w.store.one("SELECT note FROM job")["note"])
+        for _ in range(4):                               # asked again twice, then it is the owner's
+            w.at += timedelta(hours=1)
+            self.read(w, yes({**GOOD, "new_steps": [{"name": "windfall", "millions": 400, "kind": "every-year", "quote": "we will earn far more"}]}))
+        job = w.store.one("SELECT * FROM job")
+        self.assertEqual((job["state"], w.store.buy("EXMP")["state"]), ("owner", "provisional"))
+        self.assertIn("I can't find there word for word", self.texts(w)[-1])
 
     def test_too_large_a_step_goes_to_the_owner(self):
         w = self.ready()
+        w.words = "In December the Company received a payment of $700 million for a patent."
         before = w.store.buy("EXMP")["new"]
         self.read(w, yes({**GOOD, "new_steps": [{"name": "refund", "millions": 700, "kind": "every-year",
-                                                 "quote": "a one-time refund of duties of $40 million"}]}))
+                                                 "quote": "a payment of $700 million for a patent"}]}))
         self.assertEqual(w.store.buy("EXMP")["new"], before)
         self.assertIn("too big a step", self.texts(w)[-1])
+        self.assertEqual(reader.accept(w.store, w.cfg, "EXMP", "the owner"), "firm")
+        self.assertGreater(w.store.buy("EXMP")["new"], before * 1.5)
+        self.assertEqual(reader.accept(w.store, w.cfg, "EXMP", "the owner"), "nothing waits for EXMP")
 
     def test_unsure_changes_nothing(self):
         w = self.ready()
@@ -360,8 +369,13 @@ class Prices(Case):
         buy = w.store.buy("EXMP")["new"]
         self.quote(w, "2026-11-24", buy * 1.5)
         self.quote(w, "2026-11-25", buy * .5)
-        self.assertIn("may be a split", self.texts(w)[0])
-        self.assertEqual(len(self.texts(w)), 1)
+        self.assertIn("I found no split on record", self.texts(w)[0])
+        self.quote(w, "2026-11-26", buy * .49)
+        self.assertEqual(len(self.texts(w)), 1)          # said once, with the warning
+        w.split_list.append(("EXMP", "2026-11-25", 3.0))
+        self.quote(w, "2026-11-27", buy * .5)
+        self.assertAlmostEqual(w.store.buy("EXMP")["new"], buy / 3, 1)
+        self.assertIn("split its shares", self.texts(w)[-1])
 
     def test_old_quote_is_not_a_price(self):
         w = self.world()

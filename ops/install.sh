@@ -21,9 +21,9 @@ Description=$4
 [Service]
 Type=oneshot
 WorkingDirectory=$code
-Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment="PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=$python -m pricetopay --config $config $2
+ExecStart="$python" -m pricetopay --config "$config" $2
 TimeoutStartSec=$5
 Nice=10
 U
@@ -45,4 +45,7 @@ unit price-to-pay-backup backup $'OnCalendar=*-*-* 18:40:00'  "Price to Pay: dai
 systemctl --user daemon-reload
 for n in "${names[@]}"; do systemctl --user enable --now "$n.timer"; done
 systemctl --user list-timers 'price-to-pay-*' --no-pager
+if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = "no" ]; then
+  echo "NOTE: these timers stop when you log out. To keep them running: sudo loginctl enable-linger $(id -un)"
+fi
 echo "on. Turn off: $code/ops/install.sh --off"

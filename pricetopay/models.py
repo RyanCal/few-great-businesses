@@ -25,6 +25,26 @@ def split_factor(company, since):
     return k
 
 
+def split_review(c, ratio):
+    """Put everything in the company file that is counted a share into the new shares. In place."""
+    def cut(d, *keys):
+        for k in keys:
+            if isinstance(d.get(k), (int, float)):
+                d[k] = d[k] / ratio
+    cut(c["review"], "start", "net")
+    cut(c, "look_again_at")
+    if c.get("heavy"):
+        c["heavy"]["shares"] *= ratio
+        cut(c["heavy"], "market_base")
+    if c.get("broker"):
+        cut(c["broker"], "required_capital")
+    for g in c.get("goals", []):
+        if g.get("metric") == "fcf_per_share" or g.get("a_share"):
+            cut(g, "value")
+            cut(g.get("lost_when") or {}, "value")
+    c.pop("published", None)
+
+
 # -- what one report says -------------------------------------------------------------------------
 
 def measure(book: Book, company):
@@ -32,13 +52,18 @@ def measure(book: Book, company):
     model = company["model"]
     n = book.now
     out = {"accession": n.id, "form": n.filing.form, "period_end": n.end, "filed": n.filing.filed,
-           "year_end": book.year.end, "parts": {}, "restated": {}, "missing": []}
+           "year_end": book.year.end, "parts": {}, "restated": {}, "missing": [], "absent": [], "gaps": {},
+           "reports": sorted(r.id for r in book.reports)}
 
     def take(name, number):
         out[name] = number.value
         out["parts"][name] = number.parts
         if abs(number.restated) > 0.002:
             out["restated"][name] = number.restated
+        if number.absent:
+            out["absent"].append(name)
+        if number.gap:
+            out["gaps"][name] = number.gap
         return number.value
 
     def optional(name, fn):
@@ -154,12 +179,11 @@ def inputs(company, base, m, base_rates, rates, confirmed=False):
     """Inputs for worth.price from the review, the report it was made on (base) and the newest one (m)."""
     r = company["review"]
     model = company["model"]
-    k = split_factor(company, r["date"])
     if model == "heavy-investor":
         return _heavy(company, base, m)
     s0, n0, x0 = _raw(company, base, base, base_rates)
     s1, n1, x1 = _raw(company, m, base, rates)
-    start0, net0 = r["start"] / k, r.get("net", 0.0) / k
+    start0, net0 = r["start"], r.get("net", 0.0)
     fx = rates.get("fx", 1.0) / base_rates.get("fx", 1.0)
     # the rest of the step nobody itemised: it grows with sales; for the balance it stays as it was
     sh0, sh1 = base["shares"], m["shares"]
@@ -167,7 +191,7 @@ def inputs(company, base, m, base_rates, rates, confirmed=False):
     net_rest = (net0 - n0) * sh0 / sh1 * fx
     start = s1 + rest
     lean = None
-    if m["accession"] != base["accession"] and not confirmed and base.get("profit") and m.get("profit"):
+    if m is not base and not confirmed and base.get("profit") and m.get("profit"):
         by_profit = (m["profit"] / sh1) / (base["profit"] / sh0)
         if base["profit"] > 0 and start0 * by_profit < start:
             lean = start
@@ -182,7 +206,7 @@ def inputs(company, base, m, base_rates, rates, confirmed=False):
         out.update(last_share=(whole - last * x1["own"]) / start, market_base=x1["own"], market_adds_cash=False)
     if model == "broker":
         p = company["broker"]
-        out.update(last_share=1 - p["growth_last"] * p["required_capital"] / k / start,
+        out.update(last_share=1 - p["growth_last"] * p["required_capital"] / start,
                    market_base=x1["earned"], market_adds_cash=False)
     return out
 
