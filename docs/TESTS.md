@@ -16,7 +16,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 | The program killed after every single write to its database | ends in the same state every time |
 | Four real companies played through 2026 in a process of its own, killed (`kill -9`) at 41 random moments | the same prices, reports, goals and messages as without a kill, each message once |
 | A real AI (Claude) on an invented report with a refund, a question, a change at the top and a sentence that told it to cheat | took the refund out, answered the question, reported the change, ignored the sentence; 26 seconds |
-| A second AI (Codex) on the same report | its plan had reached its limit, so the report waited in the queue, as it should. Its reading is **not tested yet** |
+| A second AI (Codex) on the same report | took the refund out, answered the question, reported the change, ignored the sentence; 34 seconds. Not tried on a real report yet |
 | The whole chain, live from the SEC: three real companies put back by one report, then left to find the newest one | found all three; with the AI switched off, prices moved provisionally and three reports waited; the reading was killed (`kill -9`) halfway; then a real AI read all three in 78 seconds, found one cost of $10 million that belongs to a sale, and the three prices were confirmed within 2.5% of where they stood |
 | Share prices for 26 companies from two brokers at the same moment, on a trading day | 26 of 26 there, at most 0.22% apart |
 | Three reviewers who had not written it, one after the other, told to break it | 59 faults found (22, then 14, then 23 in odder corners), all fixed, nearly all with a test of their own |
@@ -59,6 +59,10 @@ Three reviewers got the code and the instruction to break it. They found 59 faul
 - An amount that a reader took from a date ("December 25") passed as a quote.
 
 All are fixed and each has a test. There will be others.
+
+## What no test found
+
+After all of this, somebody who checked other companies by hand noticed that debt had counted twice in the starting figures we had written ourselves: once through the interest a company pays, once when the debt was taken off. Nine of our 26 prices were 1% to 14% too low. The program had worked them out faithfully, because the mistake was in the files it was given. `add` now gives a hint when a file looks like that. It is the best example we have of what these tests can't do: they show that sums are right, not that the thinking behind them is.
 
 ## Never tested
 
