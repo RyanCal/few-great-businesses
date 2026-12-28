@@ -2,6 +2,7 @@
 import re
 from datetime import date
 
+from .figures import BALANCES, FLOWS
 from .worth import present_value
 
 
@@ -23,11 +24,12 @@ KNOWN = {
     "case": "g1 g2 forever lost earns fades short life long return_after growth_spending stakes why",
     "step": "name millions kind quarter_end by_quarter source quote note",
     "event": "date kind amount ratio note",
-    "scale": "format margin_by_points move_up move_down move_on goals no_price_below no_price_if_failed notes",
+    "scale": "format written margin_by_points move_up move_down move_on goals no_price_below no_price_if_failed notes",
     "goal": "id say kind metric over op value times by must points lost_when question where now source_of_line a_share note",
     "lost_when": "op value times",
     "insurer": "cost_ratio growth growth_last tax", "broker": "growth_last per_point rate_assumed required_capital",
     "heavy": "growth market_base net operating shares tax upkeep upkeep_short",
+    "tags": " ".join((*FLOWS, *BALANCES, "shares premiums investment_income fees overhead new_leases other_debt earnings_a_share")),
 }
 KNOWN = {k: set(v.split()) for k, v in KNOWN.items()}
 
@@ -137,7 +139,7 @@ def company_file(c, scale=None, today=None):
     need(num(c.get("round_to", 5)) and c.get("round_to", 5) > 0, "`round_to` has to be above zero")
     r = c["review"]
     f = r.get("filing") or {}
-    out += odd(c, "file", "file") + odd(r, "review", "review") + odd(f, "review.filing", "review.filing")
+    out += odd(c, "file", "file") + odd(c.get("tags") or {}, "tags", "tags") + odd(r, "review", "review") + odd(f, "review.filing", "review.filing")
     for k in ("margin", "published", "insurer", "broker", "heavy"):
         if c.get(k):
             out += odd(c[k], k, k)

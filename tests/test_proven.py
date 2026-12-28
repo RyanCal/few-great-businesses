@@ -60,6 +60,11 @@ class Proven(Case):
         years = {y["end"][:4]: y["cash"] for y in goals.business_years(watch.book(w.store, w.store.company("EXMP"), years=True))}
         self.assertEqual(years, {"2021": w.cash, "2022": w.cash, "2023": w.cash, "2024": 9e9, "2025": w.cash, "2026": 9e9})   # the usual name first, from any report
 
+    def test_a_misspelt_figure_name_is_refused(self):
+        w = self.world(at="2026-11-20")
+        with self.assertRaisesRegex(ValueError, "don't know the field `capex`"):
+            self.add(w, tags={"capex": ["us-gaap:PaymentsToAcquireProductiveAssets"]})
+
     def test_a_price_on_money_under_another_name_waits_for_a_reader(self):
         w = self.world(at="2026-11-20")
         self.add(w)
