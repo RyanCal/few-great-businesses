@@ -320,5 +320,16 @@ class NoPrice(Case):
         self.assertEqual(self.texts(w), [])
 
 
+class DebtTwice(unittest.TestCase):
+    def test_net_debt_without_a_word_on_interest_gets_a_hint(self):
+        from pricetopay.checks import debt_twice
+        c = {"model": "free-cash-flow", "review": {"start": 5, "net": -3, "adjustments": [{"name": "tariff refund", "millions": -3}]}}
+        self.assertIn("counts twice", debt_twice(c))
+        c["review"]["adjustments"].append({"name": "interest paid, after tax", "millions": 10})
+        self.assertIsNone(debt_twice(c))
+        self.assertIsNone(debt_twice({"model": "free-cash-flow", "review": {"start": 5, "net": 3}}))
+        self.assertIsNone(debt_twice({"model": "insurer", "review": {"start": 5, "net": -3}}))
+
+
 if __name__ == "__main__":
     unittest.main()

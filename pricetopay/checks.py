@@ -197,6 +197,15 @@ def company_file(c, scale=None, today=None):
         raise Refused(f"{t}: " + "; ".join(out))
 
 
+def debt_twice(c):
+    """Net debt is taken off, and nothing says that the interest on it was put back. A hint, not a refusal: the start may have been worked out before interest."""
+    r = c["review"]
+    said = " ".join(a["name"] for a in r.get("adjustments", [])) + " " + str(r.get("start_why") or "")
+    if c["model"] == "free-cash-flow" and (r.get("net") or 0) < 0 and "interest" not in said.lower():
+        return ("Net debt is taken off, and no step in `adjustments` puts the interest back. If `start` comes after interest, the debt counts twice. "
+                "If it doesn't, say so in `start_why`")
+
+
 def can_ask(c):
     if not c["contact"]:
         raise Mistake(f"{c['file']}: put your own mail address in `contact`. The SEC wants to know who runs a program that reads its reports, and turns "

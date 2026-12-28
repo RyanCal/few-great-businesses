@@ -87,8 +87,12 @@ def cmd_add(cfg, store, a):
     for path in a.files:
         for p in sorted(Path(path).glob("*.json")) if Path(path).is_dir() else [Path(path)]:
             try:
-                r = watch.add_company(store, cfg, net, json.loads(p.read_text()), scale, a.back)
+                c = json.loads(p.read_text())
+                r = watch.add_company(store, cfg, net, c, scale, a.back)
                 print(f"{p.stem}: buy {watch.money(r.buy)}, set by the {r.set_by}")
+                hint = checks.debt_twice(c)
+                if hint:
+                    print(f"{p.stem}: look again. {hint}")
             except Exception as e:
                 bad += 1
                 print(f"{p.stem}: NOT taken in. {type(e).__name__}: {e}")
