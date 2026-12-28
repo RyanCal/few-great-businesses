@@ -34,7 +34,7 @@ FLOWS = {
                        "ifrs-full:CashFlowsFromUsedInOperatingActivities"],
     "equipment": ["us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireProductiveAssets",
                   "ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
-    "software": ["us-gaap:PaymentsToAcquireSoftware", "us-gaap:PaymentsToDevelopSoftware",
+    "software": ["us-gaap:PaymentsToAcquireSoftware", "us-gaap:PaymentsToDevelopSoftware", "us-gaap:PaymentsForSoftware",
                  "ifrs-full:PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"],
     "share_pay": ["us-gaap:ShareBasedCompensation", "ifrs-full:AdjustmentsForSharebasedPayments"],
     "wear": ["us-gaap:DepreciationDepletionAndAmortization", "us-gaap:DepreciationAmortizationAndAccretionNet",
