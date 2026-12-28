@@ -153,6 +153,14 @@ def instance_name(net, filing):
     return max(good, key=len) if len(good) > 1 else good[0]
 
 
+def papers(net, filing):
+    """The names of the pages sent with a filing, the largest first (pages the SEC draws itself left out)."""
+    items = net.json(filing.folder + "/index.json")["directory"]["item"]
+    names = [(int(i.get("size") or 0), i["name"]) for i in items
+             if i["name"].lower().endswith((".htm", ".html")) and not re.match(r"(R\d+\.|.*-index)", i["name"])]
+    return [n for _, n in sorted(names, reverse=True)]
+
+
 def figures(net, filing):
     """Every tagged figure of one report."""
     first = re.sub(r"\.html?$", "_htm.xml", filing.document)

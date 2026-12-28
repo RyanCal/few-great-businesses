@@ -180,6 +180,35 @@ class More(Case):
             self.assertIn(word, str(e.exception))
 
 
+class Letters(Case):
+    """A foreign company sends its half-year results as a letter: a cover page with the results attached."""
+
+    def test_results_attached_to_a_letter(self):
+        w = self.world()
+        self.add(w, read_forms=["6-K"])
+        w.go("2027-08-05")
+        real = w.listing
+        new = [Filing(9999999999, f"9999999999-27-90000{i}", "6-K", "2027-08-0" + str(i), "2027-08-0" + str(i), f"2027-08-0{i}T10:00:00Z", "cover.htm") for i in (3, 4)]
+        pages = {"cover.htm": b"<p>Signed by the secretary</p>", "ex99.htm": b"<p>Free cash flow for the six months was $900 million, after equipment.</p>",
+                 "ex98.htm": b"<p>The company bought back shares in the last quarter.</p>"}
+
+        class Net:
+            def json(self, url):
+                return {"directory": {"item": [{"name": "cover.htm", "size": "900"}, {"name": "R2.htm", "size": "99999"},
+                                               {"name": "ex99.htm" if "900003" in url else "ex98.htm", "size": "5000"}]}}
+
+            def get(self, url):
+                return pages[url.rsplit("/", 1)[1]]
+        with mock.patch("pricetopay.sec.listing", lambda net, cik, forms=(), since=None: new + (real(net, cik, forms, since) if "6-K" not in forms else [])):
+            self.assertEqual(watch.look_for_reports(w.store, w.cfg, Net()), (0, []))
+        jobs = w.store.all("SELECT * FROM job")
+        self.assertEqual(len(jobs), 1)
+        self.assertTrue(json.loads(jobs[0]["body"])["report"]["url"].endswith("900003/ex99.htm"))
+        self.assertEqual([r["state"] for r in w.store.all("SELECT state FROM filing WHERE accession LIKE '%-90000%' ORDER BY accession")], ["done", "skipped"])
+        self.assertEqual(reader.accept(w.store, w.cfg, "EXMP", "me"), "noted")
+        self.assertEqual(w.store.buy("EXMP")["state"], "confirmed")
+
+
 class MoreGoals(Case):
     G = {"id": "x", "say": "x", "kind": "number", "metric": "gross_margin", "op": ">=", "value": 1, "times": 2}
 

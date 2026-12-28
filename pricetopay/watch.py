@@ -1,4 +1,5 @@
 """The watch itself: new reports, share prices, interest rates, and what each does to a buy price."""
+import dataclasses
 import gzip
 import json
 from datetime import date, datetime, timedelta
@@ -428,16 +429,22 @@ def _look_at(store, cfg, net, c, scale):
 
 
 def _letter(store, net, c, f):
-    """Foreign companies send results as letters without a data file (6-K). Only those with results get read."""
+    """Foreign companies send results as letters without a data file (6-K). Only those with results get read.
+    The letter itself is often a cover page, and the results are a paper attached to it."""
     from . import text
     if f.filed <= c["review"]["date"] or f.filed <= c.get("taken_in", ""):
         return _save_filing(store, c["ticker"], f, "skipped")
-    words = text.plain(net.get(f.url))[:20000].lower()
-    results = "free cash flow" in words and any(k in words for k in ("three months", "six months", "nine months", "quarter"))
+    papers = [f.document] + [n for n in sec.papers(net, f) if n != f.document][:6]
+    found = None
+    for name in papers:
+        words = text.plain(net.get(f"{f.folder}/{name}"))[:40000].lower()
+        if "free cash flow" in words and any(k in words for k in ("three months", "six months", "nine months", "twelve months", "quarter")):
+            found = dataclasses.replace(f, document=name)
+            break
     with store.whole():
-        _save_filing(store, c["ticker"], f, "done" if results else "skipped")
-        if results:
-            _ask_reader(store, c, f, None, ["results came as a letter without a data file"])
+        _save_filing(store, c["ticker"], found or f, "done" if found else "skipped")
+        if found:
+            _ask_reader(store, c, found, None, ["results came as a letter without a data file"])
 
 
 # -- share prices ---------------------------------------------------------------------------------------------------------
