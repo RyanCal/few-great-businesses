@@ -402,11 +402,16 @@ PLAIN_YES = {"verdict": "agree", "why": "", "summary": "Taken as it is.", "old_s
 
 def accept(store, cfg, ticker, who, scale=None):
     """The owner says yes to the newest report of a company: with the reader's answer if there is one, else as the code has it."""
-    job = store.one("SELECT * FROM job WHERE ticker=? AND state IN ('owner','waiting','running') ORDER BY state='owner' DESC, id DESC LIMIT 1", ticker)
+    job = store.one("SELECT * FROM job WHERE ticker=? AND state IN ('owner','waiting','running') ORDER BY id DESC LIMIT 1", ticker)
     if job is None:
         return f"nothing waits for {ticker}"
     answer = {**PLAIN_YES, **{k: v for k, v in json.loads(job["result"] or "{}").items() if k in PLAIN_YES and k != "alarms"}, "verdict": "agree"}
-    return apply(store, cfg, job["id"], who, answer, [], scale, by_owner=True)
+    with store.whole():
+        done = apply(store, cfg, job["id"], who, answer, [], scale, by_owner=True)
+        if done == "firm":         # earlier reports are settled with it
+            store.run("UPDATE job SET state='done', finished=?, note='settled with a later report' WHERE ticker=? AND state!='done' AND id<?",
+                      store.stamp, ticker, job["id"])
+    return done
 
 
 GIVE_UP = 6                 # answers that can't be used, before the owner gets the report

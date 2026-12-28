@@ -63,6 +63,15 @@ class Unclear(Exception):
     """A figure can't be picked without guessing."""
 
 
+def _rounded(full, short):
+    """Is `short` just `full` with fewer digits?"""
+    if abs(full - short) > 0.05 * abs(full):
+        return False
+    digits = str(int(abs(short)))
+    zeros = len(digits) - len(digits.rstrip("0"))
+    return full == short or abs(full - short) <= 0.5 * 10 ** zeros + 0.5
+
+
 @dataclass
 class Report:
     """One filing and its figures."""
@@ -102,10 +111,11 @@ class Report:
             exact = [f for f in exact if abs(f.days - days) == best]
         values = sorted({f.value for f in exact})
         if len(values) > 1:
-            # the same figure given twice, once rounded (1,150.4 million and 1,150,428,227)
-            if abs(values[-1] - values[0]) > 0.005 * max(abs(v) for v in values):
+            # the same figure given twice, once in full and once rounded in a sentence (1,778,196,000 and 1.8 billion)
+            best = max(exact, key=lambda f: len(repr(f.value).rstrip("0").rstrip(".").rstrip("0")))
+            if not all(_rounded(best.value, v) for v in values):
                 raise Unclear(f"{self.id}: {tag} has {len(values)} different values for the period to {end}")
-            return max(exact, key=lambda f: len(repr(f.value).rstrip("0").rstrip(".").rstrip("0")))
+            return best
         return exact[0]
 
 
