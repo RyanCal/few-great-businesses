@@ -17,7 +17,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 | Four real companies played through 2026 in a process of its own, killed (`kill -9`) at 41 random moments | the same prices, reports, goals and messages as without a kill, each message once |
 | A real AI (Claude) on an invented report with a refund, a question, a change at the top and a sentence that told it to cheat | took the refund out, answered the question, reported the change, ignored the sentence; 26 seconds |
 | A second AI (Codex) on the same report | its plan had reached its limit, so the report waited in the queue, as it should. Its reading is **not tested yet** |
-| The whole chain on real new reports with a real AI reading them | **not run yet** |
+| The whole chain, live from the SEC: three real companies put back by one report, then left to find the newest one | found all three; with the AI switched off, prices moved provisionally and three reports waited; the reading was killed (`kill -9`) halfway; then a real AI read all three in 78 seconds, found one cost of $10 million that belongs to a sale, and the three prices were confirmed within 2.5% of where they stood |
 | Three reviewers who had not written it, one after the other, told to break it | 59 faults found (22, then 14, then 23 in odder corners), all fixed, nearly all with a test of their own |
 
 ## The replay
@@ -62,7 +62,7 @@ All are fixed and each has a test. There will be others.
 ## Never tested
 
 - **Whether the prices are any good.** A test on old share prices would mostly show how well the companies were picked with today's knowledge, so we didn't run one.
-- A real quarter live, from the report to the message. The first ones come in January 2027.
+- A whole real quarter, with nobody watching. The first reports come in January 2027.
 - A real split, spin-off or merger while the watch runs.
 - Companies outside the SEC's system, and foreign ones that send half-year results as letters: the letters are found and queued, but no sum is made from them.
 - Banks, property companies, mining, oil. The three models don't fit them.
