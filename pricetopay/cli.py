@@ -89,9 +89,10 @@ def cmd_add(cfg, store, a):
             try:
                 c = json.loads(p.read_text())
                 r = watch.add_company(store, cfg, net, c, scale, a.back)
-                print(f"{p.stem}: buy {watch.money(r.buy)}, set by the {r.set_by}")
+                b = store.buy(c["ticker"])["new"]
+                print(f"{p.stem}: " + (f"buy {watch.money(b)}, set by the {r.set_by}" if b is not None else "taken in, without a buy price"))
                 hint = checks.debt_twice(c)
-                if hint:
+                if hint and b is not None:
                     print(f"{p.stem}: look again. {hint}")
             except Exception as e:
                 bad += 1
