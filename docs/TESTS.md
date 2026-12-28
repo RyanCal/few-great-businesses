@@ -18,6 +18,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 | A real AI (Claude) on an invented report with a refund, a question, a change at the top and a sentence that told it to cheat | took the refund out, answered the question, reported the change, ignored the sentence; 26 seconds |
 | A second AI (Codex) on the same report | its plan had reached its limit, so the report waited in the queue, as it should. Its reading is **not tested yet** |
 | The whole chain, live from the SEC: three real companies put back by one report, then left to find the newest one | found all three; with the AI switched off, prices moved provisionally and three reports waited; the reading was killed (`kill -9`) halfway; then a real AI read all three in 78 seconds, found one cost of $10 million that belongs to a sale, and the three prices were confirmed within 2.5% of where they stood |
+| Share prices for 26 companies from two brokers at the same moment, on a trading day | 26 of 26 there, at most 0.22% apart |
 | Three reviewers who had not written it, one after the other, told to break it | 59 faults found (22, then 14, then 23 in odder corners), all fixed, nearly all with a test of their own |
 
 ## The replay
@@ -26,7 +27,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 
 - **769** reports arrived. Every one was taken once, as what it was, for the right period.
 - **546** changed the price at once, marked provisional.
-- **218** were held back for a reader, because the starting figure moved more than 15%, the price moved more than 25%, or a figure was missing. That is a lot. It is on purpose: in 2020 to 2022 most companies had years that were not normal, and a price from such a year is worth nothing until somebody has read why.
+- **218** were held back for a reader, because the starting figure moved more than 15%, the price moved more than 20%, or a figure was missing. That is a lot. It is on purpose: in 2020 to 2022 most companies had years that were not normal, and a price from such a year is worth nothing until somebody has read why.
 - **5** changed nothing (corrections of older reports).
 
 **What it could not read.** It says so and keeps the old price. All of these are old:
