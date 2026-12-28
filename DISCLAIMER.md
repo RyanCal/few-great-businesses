@@ -22,7 +22,7 @@ Please read this once, slowly. It is written to be understood, not to protect us
 
 **Ask a person who has to act in your interest** before you put in money that matters to you: a licensed, independent adviser who is paid by you and by nobody else. In Germany that is a *Honorar-Anlageberater*; in the US ask for a *fiduciary*.
 
-If investing or trading has stopped feeling like a choice, stop here and talk to someone. In Germany: 0800 1372700 (BZgA, free). In the US: 1-800-522-4700. Elsewhere, your doctor knows where to turn.
+If investing or trading has stopped feeling like a choice, stop here and talk to someone. In Germany: 0800 137 27 00 (Bundesinstitut für Öffentliche Gesundheit, free and anonymous). In the US: 1-800-MY-RESET (1-800-697-3738). Elsewhere, a doctor can tell you where to turn.
 
 ## If you publish what it gives you
 
