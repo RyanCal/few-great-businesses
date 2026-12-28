@@ -2,9 +2,10 @@ import json
 import subprocess
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
-from pricetopay import cli, goals, messages, models, reader, sec, watch
+from pricetopay import cli, config, goals, messages, models, reader, sec, watch
 from pricetopay.sec import Fact
 from pricetopay.invented import World
 
@@ -467,6 +468,26 @@ class Goals(Case):
         self.assertEqual([models.on_scale(SCALE["margin_by_points"], p) for p in (-5, 0, 100, 140)], [.6, .6, 0, 0])
 
 
+class Examples(Case):
+    def test_example_company_and_scale_fit_the_program(self):
+        w = self.world()
+        here = Path(__file__).parent.parent / "examples"
+        scale = json.loads((here / "scale.json").read_text())
+        p = watch.add_company(w.store, w.cfg, None, json.loads((here / "companies/EXMP.json").read_text()), scale)
+        self.assertGreater(p.buy, 0)
+        (w.dir / "copy.toml").write_text((here / "config.toml").read_text())
+        self.assertEqual(config.load(w.dir / "copy.toml")["prices"]["file"], str((w.dir / "prices.csv").resolve()))
+
+    def test_older_file_does_not_undo_what_the_watch_learned(self):
+        w = self.world()
+        c = self.add(w)
+        w.go("2027-02-25")
+        self.look(w)
+        self.read(w, yes())
+        with self.assertRaises(watch.Refused):
+            watch.add_company(w.store, w.cfg, None, c)
+
+
 class Messages(Case):
     def test_nothing_at_night_and_nothing_lost(self):
         w = self.world()
@@ -480,7 +501,7 @@ class Messages(Case):
         self.assertEqual(messages.send_waiting(w.store, w.cfg, broken), (0, 1))
         self.assertEqual(messages.send_waiting(w.store, w.cfg, w.send), (1, 0))
         self.assertEqual(messages.send_waiting(w.store, w.cfg, w.send), (0, 0))
-        self.assertEqual(w.said, ["hello"])
+        self.assertEqual(w.said, ["hello\n\nA calculation, not advice."])
         self.assertFalse(w.store.say("a", "hello"))
 
     def test_health_speaks_once_and_says_when_it_is_well_again(self):
@@ -497,7 +518,7 @@ class Messages(Case):
             for n in ("prices", "reports", "rates"):
                 w.store.tried(n, True)
             cli.cmd_health(w.cfg, w.store, None)
-        self.assertEqual(w.said[-1], "The price watch works again.")
+        self.assertTrue(w.said[-1].startswith("The price watch works again."))
 
 
 if __name__ == "__main__":

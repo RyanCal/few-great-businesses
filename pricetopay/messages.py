@@ -15,7 +15,7 @@ def quiet(cfg, at):
 
 
 def telegram(env, text):
-    data = urllib.parse.urlencode({"chat_id": env["TELEGRAM_CHAT_ID"], "text": text[:4000],
+    data = urllib.parse.urlencode({"chat_id": env["TELEGRAM_CHAT_ID"], "text": text if len(text) <= 4000 else text[:3900] + " [...]",
                                    "disable_web_page_preview": "true"}).encode()
     req = urllib.request.Request(f"https://api.telegram.org/bot{env['TELEGRAM_BOT_TOKEN']}/sendMessage", data)
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -40,7 +40,8 @@ def send_waiting(store, cfg, send=None):
         if quiet(cfg, at) and not m["urgent"]:
             continue
         try:
-            send((cfg["messages"].get("prefix") or "") + m["text"])
+            foot = cfg["messages"].get("footer")
+            send(m["text"] + (f"\n\n{foot}" if foot else ""))
         except Exception as e:  # never print the error itself: its address holds the bot's key
             store.run("UPDATE message SET tries=tries+1 WHERE id=?", m["id"])
             store.tried("messages", False, type(e).__name__)

@@ -11,7 +11,7 @@ Money per share is in the price's currency. Shares of one are fractions (0.10 is
   "format": 1,
   "ticker": "EXMP",
   "name": "Example Tools",
-  "cik": 1234567,
+  "cik": 9999999999,
   "status": "becoming",
   "model": "free-cash-flow",
   "report_currency": "USD",
@@ -21,7 +21,7 @@ Money per share is in the price's currency. Shares of one are fractions (0.10 is
   "review": {
     "date": "2026-12-28",
     "by": "you, or an AI",
-    "filing": {"form": "10-Q", "accession": "0001234567-26-000123", "period_end": "2026-09-30"},
+    "filing": {"form": "10-Q", "accession": "0009999999-26-000123", "period_end": "2026-09-30"},
     "start": 4.10,
     "net": 1.20,
     "start_why": "Last twelve months, without a tariff refund.",
@@ -75,7 +75,7 @@ The code works out worth itself: ten years of free cash flow at 9% a year, or th
   "must": true,
   "points": 20,
   "lost_when": {"op": "<", "value": 0.57, "times": 2},
-  "now": {"value": 0.583, "period_end": "2026-09-30", "accession": "0001234567-26-000123"},
+  "now": {"value": 0.583, "period_end": "2026-09-30", "accession": "0009999999-26-000123"},
   "source_of_line": "Why 60% and not 58%: the test on past companies"
 }
 ```

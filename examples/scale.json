@@ -1,0 +1,35 @@
+{
+ "format": 1,
+ "margin_by_points": [
+  [
+   0,
+   0.6
+  ],
+  [
+   40,
+   0.4
+  ],
+  [
+   60,
+   0.25
+  ],
+  [
+   80,
+   0.1
+  ],
+  [
+   100,
+   0
+  ]
+ ],
+ "move_up": {
+  "points": 80,
+  "all_must": true,
+  "reports_in_a_row": 2
+ },
+ "move_down": {
+  "points": 60,
+  "or_must_lost": true,
+  "reports_in_a_row": 1
+ }
+}

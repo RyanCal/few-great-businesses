@@ -9,7 +9,7 @@ from . import config, sec
 from .sec import Fact, Filing
 from .store import Store
 
-CIK = 1234567
+CIK = 9999999999          # no company has it
 G = "us-gaap:"
 
 

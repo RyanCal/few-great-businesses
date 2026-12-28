@@ -10,7 +10,7 @@ DEFAULT = {
     "contact": "contact via repository",   # the SEC asks automated clients to say who they are
     "yearly_return": 0.09,
     "prices": {"source": "alpaca", "env": ""},
-    "messages": {"to": "print", "env": "", "prefix": ""},
+    "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
     "readers": [],
     "reader_text": 70000,
     "limits": {"start": 0.15, "price": 0.20, "restated": 0.02, "shares": 0.08},
@@ -36,6 +36,9 @@ def load(path):
         c[k] = {**DEFAULT[k], **given.get(k, {})}
     base = Path(os.path.expanduser(c["data"]))
     c["data"] = base if base.is_absolute() else path.parent / base
+    if c["prices"].get("file"):
+        f = Path(os.path.expanduser(c["prices"]["file"]))
+        c["prices"]["file"] = str(f if f.is_absolute() else path.parent / f)
     c["data"].mkdir(parents=True, exist_ok=True)
     c["file"] = path
     return c

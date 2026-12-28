@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "ticker": "EXMP",
+  "name": "Example Tools",
+  "cik": 9999999999,
+  "status": "becoming",
+  "model": "free-cash-flow",
+  "report_currency": "USD",
+  "price_currency": "USD",
+  "round_to": 1,
+  "why": "Invented company. Its tools are built into its customers' machines, and changing them would stop the machine for a week.",
+  "review": {
+    "date": "2026-11-04",
+    "by": "test",
+    "floor": 0.045,
+    "start": 8.6,
+    "net": 2.0,
+    "filing": {
+      "form": "10-Q",
+      "accession": "9999999999-26-000307",
+      "period_end": "2026-09-30"
+    },
+    "adjustments": [
+      {
+        "name": "refund of duties",
+        "millions": -40,
+        "kind": "one-off",
+        "quarter_end": "2026-06-30",
+        "source": "10-Q June 2026, note 9"
+      }
+    ],
+    "start_why": "The last twelve months without a refund of duties that won't come back."
+  },
+  "cases": {
+    "low": {
+      "g1": 0.03,
+      "g2": 0.03,
+      "forever": 0.025,
+      "lost": 0.25
+    },
+    "middle": {
+      "g1": 0.06,
+      "g2": 0.05,
+      "forever": 0.03,
+      "lost": 0
+    },
+    "high": {
+      "g1": 0.09,
+      "g2": 0.07,
+      "forever": 0.035,
+      "lost": 0
+    }
+  },
+  "market_multiple": 21.0,
+  "margin": {
+    "rule": "scale"
+  },
+  "goals": [
+    {
+      "id": "margin",
+      "say": "Keep 60 cents of each sales dollar after making the product, two reports in a row",
+      "kind": "number",
+      "metric": "gross_margin",
+      "over": "quarter",
+      "op": ">=",
+      "value": 0.6,
+      "times": 2,
+      "must": true,
+      "points": 45,
+      "lost_when": {
+        "op": "<",
+        "value": 0.57,
+        "times": 1
+      },
+      "now": {
+        "value": 0.55,
+        "period_end": "2026-09-30"
+      },
+      "source_of_line": "Invented. In a real file: why 60 and not 58"
+    },
+    {
+      "id": "kept",
+      "say": "Customers keep at least 95 of 100 contracts",
+      "kind": "read",
+      "question": "What share of contracts was renewed in the last twelve months, in percent? Is it 95 or more?",
+      "where": "10-K, part Business, 'Customers'",
+      "times": 1,
+      "must": false,
+      "points": 15
+    }
+  ],
+  "events": [
+    {
+      "date": "2026-12-10",
+      "kind": "dividend",
+      "amount": 0.4,
+      "note": "the price is for after this"
+    }
+  ],
+  "tags": {},
+  "base_points": 40,
+  "notes": "Everything in this file is invented. It shows the form, not a business to buy."
+}
