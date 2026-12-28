@@ -540,13 +540,15 @@ def look_at_prices(store, cfg, src):
     for t in tickers:
         days = closes.get(t) or {}
         ok = bool(days) and (at.date() - D(max(days))).days <= 5
-        store.tried(f"prices {t}", ok, "" if ok else "no price that is fresh")
+        store.tried(f"prices {t}", ok, "" if ok else getattr(src, "odd", {}).get(t) or "no price that is fresh")
         if not ok:
             missing.append(t)
             continue
         with store.whole():
-            seen[t] = _take_prices(store, store.company(t), days, src.name)
+            seen[t] = _take_prices(store, store.company(t), days, getattr(src, "took", {}).get(t, src.name))
     store.tried("prices", bool(seen), "no price for " + ", ".join(missing) if missing else "")
+    for name, trouble in getattr(src, "state", {}).items():
+        store.tried(f"source {name}", not trouble, trouble)
     return seen
 
 

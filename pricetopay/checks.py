@@ -225,8 +225,20 @@ def settings(c):
         out.append(f"messages.to has to be print or telegram, not {c['messages']['to']!r}")
     if c["messages"]["to"] == "telegram" and not c["messages"]["env"]:
         out.append("messages.env has to name the file with the bot's key")
-    if c["prices"]["source"] not in ("alpaca", "file"):
-        out.append("prices.source has to be alpaca or file")
+    p = c["prices"]
+    for where, x in [("prices", p)] + ([("prices.second", p["second"])] if p["second"] else []):
+        if not isinstance(x, dict) or x.get("source") not in ("alpaca", "file", "command"):
+            out.append(f"{where}.source has to be alpaca, file or command")
+        elif x["source"] == "file" and not x.get("file"):
+            out.append(f"{where}.file has to name the file with the prices")
+        elif x["source"] == "command" and not (isinstance(x.get("command"), list) and x["command"]):
+            out.append(f"{where}.command has to be a list, like [\"python3\", \"my_prices.py\"]")
+    if isinstance(p["second"], dict):
+        out += [f"I don't know the setting prices.second.{k}" for k in p["second"] if k not in ("source", "env", "file", "command", "name")]
+        if p["second"] and (p["second"].get("name") or p["second"].get("source")) == (p["name"] or p["source"]):
+            out.append("the two price sources need different names")
+    if not num(p["agree"]) or not 0 < p["agree"] < 0.5:
+        out.append("prices.agree has to be like 0.03: how far the two sources may lie apart")
     for r in c["readers"]:
         if not (isinstance(r, dict) and r.get("name") and isinstance(r.get("command"), list) and r["command"]):
             out.append("every reader needs a name and a command, a list like [\"claude\", \"-p\"]")

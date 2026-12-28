@@ -260,6 +260,9 @@ def health(cfg, store):
             out.append(f"{words}: nothing fetched since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))
         elif bad:
             out.append(f"{words} for {', '.join(bad)}: nothing fetched for a while ({silent(f'{name} {bad[0]}', hours)[2][:140]})")
+    for name, r in steps.items():
+        if name.startswith("source ") and silent(name, 100)[0] and not out:
+            out.append(f"{name[7:]}, one of the two sources for share prices, has given nothing since {(r['last_ok'] or 'the start')[:10]} ({(r['note'] or '')[:140]})")
     no, last, note = silent("rates", 120)
     if no:
         out.append(f"interest rates: nothing fetched since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))

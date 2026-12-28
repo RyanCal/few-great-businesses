@@ -11,7 +11,7 @@ DEFAULT = {
     "quiet": ["21:30", "08:00"],
     "contact": "",          # the address the SEC can reach you at, or the path of a file that holds it
     "yearly_return": 0.09,
-    "prices": {"source": "alpaca", "env": "", "file": ""},
+    "prices": {"source": "alpaca", "env": "", "file": "", "command": [], "name": "", "agree": 0.03, "second": {}},
     "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
     "backup": {"git": False},
     "readers": [],
@@ -43,9 +43,10 @@ def load(path):
         c[k] = {**DEFAULT[k], **given.get(k, {})}
     base = Path(os.path.expanduser(c["data"]))
     c["data"] = base if base.is_absolute() else path.parent / base
-    if c["prices"].get("file"):
-        f = Path(os.path.expanduser(c["prices"]["file"]))
-        c["prices"]["file"] = str(f if f.is_absolute() else path.parent / f)
+    for p in (c["prices"], c["prices"]["second"]):
+        if p.get("file"):
+            f = Path(os.path.expanduser(p["file"]))
+            p["file"] = str(f if f.is_absolute() else path.parent / f)
     if str(c["contact"]).startswith(("~", "/")):       # an address you'd rather not keep in this file
         f = Path(os.path.expanduser(c["contact"]))
         if not f.exists():
