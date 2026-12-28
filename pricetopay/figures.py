@@ -55,7 +55,8 @@ BALANCES = {
 }
 SHARES = ["us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding", "ifrs-full:AdjustedWeightedAverageShares"]
 MAY_BE_MISSING = {"software", "deals", "research", "interest", "gross_profit", "cost_of_sales", "debt_short",
-                  "securities_short", "securities_long", "debt_long", "wear"}
+                  "securities_short", "securities_long", "debt_long", "wear", "new_leases", "overhead",
+                  "other_debt"}
 
 
 class Unclear(Exception):

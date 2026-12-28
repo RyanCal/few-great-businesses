@@ -1,0 +1,46 @@
+"""Settings from one TOML file. Secrets stay in their own env files, named here by path only."""
+import os
+import tomllib
+from pathlib import Path
+
+DEFAULT = {
+    "data": "data",
+    "timezone": "Europe/Berlin",
+    "quiet": ["21:30", "08:00"],
+    "contact": "contact via repository",   # the SEC asks automated clients to say who they are
+    "yearly_return": 0.09,
+    "prices": {"source": "alpaca", "env": ""},
+    "messages": {"to": "print", "env": "", "prefix": ""},
+    "readers": [],
+    "reader_text": 70000,
+    "limits": {"start": 0.15, "price": 0.20, "restated": 0.02, "shares": 0.08},
+}
+
+
+def env_file(path):
+    out = {}
+    if path:
+        for line in Path(os.path.expanduser(path)).read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.removeprefix("export ").split("=", 1)
+                out[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+def load(path):
+    path = Path(os.path.expanduser(path)).resolve()
+    given = tomllib.loads(path.read_text()) if path.exists() else {}
+    c = {**DEFAULT, **given}
+    for k in ("prices", "messages", "limits"):
+        c[k] = {**DEFAULT[k], **given.get(k, {})}
+    base = Path(os.path.expanduser(c["data"]))
+    c["data"] = base if base.is_absolute() else path.parent / base
+    c["data"].mkdir(parents=True, exist_ok=True)
+    c["file"] = path
+    return c
+
+
+def user_agent(c):
+    from . import __version__
+    return f"price-to-pay/{__version__} (automated reader of public reports; {c['contact']})"

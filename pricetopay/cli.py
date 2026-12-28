@@ -1,0 +1,250 @@
+"""The commands: `python3 -m pricetopay --help`."""
+import argparse
+import csv
+import fcntl
+import json
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from . import __version__, config, goals, messages, quotes, rates, reader, watch
+from .store import Store
+
+DISCLAIMER = ("This is a calculation, not advice. It can be wrong, and so can the figures and the AI that read them. "
+              "You can lose all the money you put into a share. Nothing here says you should buy.")
+
+
+def scale_of(cfg):
+    p = cfg["data"] / "scale.json"
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def once_at_a_time(cfg, name):
+    """Two runs of the same command never overlap. The lock goes when the program does, even after a kill."""
+    f = open(cfg["data"] / f".{name}.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return None
+    return f
+
+
+def cmd_run(cfg, store, a):
+    """Everything that is due: rates, reports, prices, messages. Safe to call as often as you like."""
+    lock = once_at_a_time(cfg, "run")
+    if lock is None:
+        print("another run is at work")
+        return 0
+    net, scale, bad = watch.net_for(cfg), scale_of(cfg), []
+    if scale:
+        store.mark("scale", json.dumps(scale))
+
+    def step(name, fn):
+        try:
+            print(name, fn())
+        except Exception as e:
+            store.tried(name, False, f"{type(e).__name__}: {e}")
+            bad.append(name)
+            print(name, "failed:", type(e).__name__, str(e)[:200])
+    if a.all or watch.due(store, "rates", 20 * 60):
+        step("rates", lambda: watch.look_at_rates(store, cfg, net))
+    if a.all or watch.due(store, "reports", 55):
+        step("reports", lambda: watch.look_for_reports(store, cfg, net, scale))
+    at = store.clock()
+    if a.all or watch.market_open(at) or watch.due(store, "prices", 6 * 60):
+        step("prices", lambda: len(watch.look_at_prices(store, cfg, quotes.source(net, cfg["prices"]))))
+    step("messages", lambda: messages.send_waiting(store, cfg))
+    export(cfg, store)
+    return 0
+
+
+def cmd_read(cfg, store, a):
+    """Let a reader work through waiting reports. Without one, they keep waiting."""
+    lock = once_at_a_time(cfg, "read")
+    if lock is None:
+        return 0
+    print(reader.read_waiting(store, cfg, watch.net_for(cfg), scale_of(cfg), a.most))
+    messages.send_waiting(store, cfg)
+    export(cfg, store)
+    return 0
+
+
+def cmd_add(cfg, store, a):
+    """Take company files into the watch."""
+    net, scale, bad = watch.net_for(cfg), scale_of(cfg), 0
+    if scale:
+        store.mark("scale", json.dumps(scale))
+    if rates.average(store, "treasury_10y", 30) is None or a.rates:
+        rates.fetch(store, net, ("EUR",))
+        store.tried("rates", True)
+    for path in a.files:
+        for p in sorted(Path(path).glob("*.json")) if Path(path).is_dir() else [Path(path)]:
+            try:
+                r = watch.add_company(store, cfg, net, json.loads(p.read_text()), scale)
+                print(f"{p.stem}: buy {watch.money(r.buy)}, set by the {r.set_by}")
+            except Exception as e:
+                bad += 1
+                print(f"{p.stem}: NOT taken in. {type(e).__name__}: {e}")
+    export(cfg, store)
+    return 1 if bad else 0
+
+
+def cmd_status(cfg, store, a):
+    """What the watch knows now."""
+    print(DISCLAIMER + "\n")
+    print(f"{'':6}{'buy':>9}  {'state':12}{'price':>9} {'above':>6}  report to    next")
+    for c in store.companies():
+        t = c["ticker"]
+        b, h = store.buy(t), store.held(t)
+        q = store.one("SELECT * FROM quote WHERE ticker=? ORDER BY day DESC LIMIT 1", t)
+        m = json.loads(b["body"])["period_end"] if b and b["body"] else ""
+        buy = b["new"] if b else None
+        value = watch.comparable(c, q["day"], q["close"])[0] if q else None
+        above = f"{value / buy - 1:+.0%}" if buy and value else ""
+        note = "a newer report waits: " + (h["note"] or "") if h else ""
+        print(f"{t:6}{watch.money(buy):>9}  {(b['state'] if b else c['status']):12}"
+              f"{watch.money(q['close']) if q else '':>9} {above:>6}  {m:12} {note[:90]}")
+    jobs = store.all("SELECT * FROM job WHERE state!='done' ORDER BY created")
+    print(f"\n{len(jobs)} reports wait to be read")
+    for j in jobs:
+        age = store.clock() - datetime.fromisoformat(j["created"])
+        print(f"  {j['ticker']:6}{j['key']}  {age.days}d {age.seconds // 3600}h old, {j['tries']} tries  {(j['note'] or '')[:80]}")
+    print()
+    for s in store.all("SELECT * FROM step ORDER BY name"):
+        print(f"  {s['name']:10} last good {s['last_ok'] or 'never'}  {('FAILS: ' + s['note'][:100]) if s['fails'] else ''}")
+    n = store.one("SELECT count(*) n FROM message WHERE sent IS NULL")["n"]
+    print(f"  {n} messages wait to be sent")
+    return 0
+
+
+def cmd_history(cfg, store, a):
+    """Every buy price a company has had, and why it moved."""
+    for r in store.all("SELECT * FROM price WHERE ticker=? ORDER BY id", a.ticker):
+        ch = "; ".join(f"{x['say']} {x['old']} → {x['new']}" for x in json.loads(r["moved"] or "[]"))
+        print(f"{r['at'][:16]}  {watch.money(r['old']):>8} → {watch.money(r['new']):<8} {r['state']:12}{r['cause']:8}"
+              f"{r['accession'] or ''}  {ch}  {r['note'] or ''}")
+    return 0
+
+
+def cmd_jobs(cfg, store, a):
+    """Write waiting reports as files any AI or person can work from, or take an answer back in."""
+    if a.answer:
+        job = store.one("SELECT * FROM job WHERE id=?", a.id)
+        body = json.loads(job["body"])
+        from . import text
+        words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
+        clean, dropped = reader.check_answer(reader.answer_in(Path(a.answer).read_text()), words, body)
+        print(reader.apply(store, cfg, job, a.by, clean, dropped, scale_of(cfg)), "dropped:", dropped)
+        return 0
+    from . import text
+    out = cfg["data"] / "jobs"
+    out.mkdir(exist_ok=True)
+    for j in store.all("SELECT * FROM job WHERE state!='done' ORDER BY created"):
+        body = json.loads(j["body"])
+        words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
+        p = out / f"{j['id']}-{j['ticker']}.md"
+        p.write_text(reader.prompt_of(body, words, cfg["reader_text"]))
+        print(p)
+    return 0
+
+
+def cmd_health(cfg, store, a):
+    """Is the watch itself alive? Meant to run from its own timer, apart from everything else."""
+    trouble = health(cfg, store)
+    key = "|".join(sorted(t.split(":")[0] for t in trouble))
+    if trouble and store.mark("trouble") != key:
+        store.say(f"trouble:{store.stamp}", "The price watch has a problem.\n\n" + "\n".join("- " + t for t in trouble)
+                  + "\n\nUntil it's fixed, don't count on hearing when a price is reached.")
+        store.mark("trouble", key)
+    if not trouble and store.mark("trouble"):
+        store.mark("trouble", "")
+        store.say(f"well:{store.stamp}", "The price watch works again.")
+    messages.send_waiting(store, cfg)
+    print("\n".join(trouble) or "well")
+    return 1 if trouble else 0
+
+
+def health(cfg, store):
+    now, out = store.clock(), []
+    for name, hours, words in (("prices", 100, "share prices"), ("reports", 30, "new reports from the SEC"),
+                               ("rates", 120, "interest rates")):
+        r = store.one("SELECT * FROM step WHERE name=?", name)
+        last = datetime.fromisoformat(r["last_ok"]) if r and r["last_ok"] else None
+        if last is None or now - last > timedelta(hours=hours):
+            out.append(f"{words}: nothing fetched since {last.date() if last else 'the start'}" + (f" ({r['note'][:140]})" if r and r["note"] else ""))
+    stuck = store.one("SELECT count(*) n, min(at) a FROM message WHERE sent IS NULL AND at<?", (now - timedelta(hours=26)).isoformat())
+    if stuck["n"]:
+        out.append(f"messages: {stuck['n']} could not be sent since {stuck['a'][:10]}")
+    return out
+
+
+def cmd_check(cfg, store, a):
+    """Work every price out again from the stored reports and compare."""
+    bad, scale = 0, scale_of(cfg)
+    for c in store.companies("great", "becoming"):
+        b = store.buy(c["ticker"])
+        body = json.loads(b["body"])
+        x, p, m, base, margin = watch.work_out(store, cfg, c, b["accession"], scale, confirmed=b["state"] == "confirmed",
+                                               floor=body.get("floor") or c["review"].get("floor") or watch._floor(store))
+        same = p.buy == b["new"]
+        bad += not same
+        print(f"{c['ticker']:6}{watch.money(b['new']):>8} {'same' if same else 'NOW ' + watch.money(p.buy)}")
+    return 1 if bad else 0
+
+
+def export(cfg, store):
+    """Plain copies beside the database, for backups and for whoever comes next."""
+    d = cfg["data"] / "export"
+    d.mkdir(exist_ok=True)
+
+    def table(name, sql):
+        rows = store.all(sql)
+        tmp = d / f".{name}"
+        with open(tmp, "w", newline="") as f:
+            w = csv.writer(f)
+            if rows:
+                w.writerow(rows[0].keys())
+            w.writerows([tuple(r) for r in rows])
+        tmp.replace(d / name)
+    table("prices.csv", "SELECT id,ticker,at,old,new,raw,state,cause,accession,moved,note FROM price ORDER BY id")
+    table("queue.csv", "SELECT id,key,ticker,state,tries,created,finished,note FROM job ORDER BY id")
+    table("messages.csv", "SELECT id,key,at,sent,text FROM message ORDER BY id")
+    table("goals.csv", "SELECT * FROM goal ORDER BY ticker,id,period_end")
+    (d / "companies").mkdir(exist_ok=True)
+    for c in store.companies():
+        text = json.dumps(c, indent=1, ensure_ascii=False)
+        p = d / "companies" / f"{c['ticker']}.json"
+        if not p.exists() or p.read_text() != text:
+            p.write_text(text)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="pricetopay", description=__doc__, epilog=DISCLAIMER)
+    ap.add_argument("--config", default="config.toml")
+    ap.add_argument("--version", action="version", version=__version__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name, fn in (("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
+                     ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check)):
+        p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
+        p.set_defaults(fn=fn)
+        if name == "run":
+            p.add_argument("--all", action="store_true", help="do every step now, due or not")
+        if name == "read":
+            p.add_argument("--most", type=int, default=3)
+        if name == "add":
+            p.add_argument("files", nargs="+")
+            p.add_argument("--rates", action="store_true", help="fetch the interest rates again first")
+        if name == "history":
+            p.add_argument("ticker")
+        if name == "jobs":
+            p.add_argument("--id", type=int)
+            p.add_argument("--answer", help="a file with the reader's JSON answer")
+            p.add_argument("--by", default="a person")
+    a = ap.parse_args(argv)
+    cfg = config.load(a.config)
+    store = Store(cfg["data"] / "watch.db")
+    return a.fn(cfg, store, a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

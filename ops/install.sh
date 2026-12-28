@@ -1,0 +1,47 @@
+#!/bin/bash
+# Puts the watch on this machine's own timers (systemd, user level). Nothing else is installed.
+#   ops/install.sh /path/to/config.toml          turn on
+#   ops/install.sh --off                         turn off (data stays)
+set -euo pipefail
+units="$HOME/.config/systemd/user"
+names=(price-to-pay-run price-to-pay-read price-to-pay-health)
+if [ "${1:-}" = "--off" ]; then
+  for n in "${names[@]}"; do systemctl --user disable --now "$n.timer" 2>/dev/null || true; done
+  echo "off. Turn on again: ops/install.sh <config.toml>"; exit 0
+fi
+config=$(realpath "${1:?give the path of your config.toml}")
+code=$(cd "$(dirname "$0")/.." && pwd)
+python=$(command -v python3)
+"$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "needs Python 3.11 or newer"; exit 1; }
+mkdir -p "$units"
+unit() { # name, command, when, description, limit
+  cat > "$units/$1.service" <<U
+[Unit]
+Description=$4
+[Service]
+Type=oneshot
+WorkingDirectory=$code
+Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=$python -m pricetopay --config $config $2
+TimeoutStartSec=$5
+Nice=10
+U
+  cat > "$units/$1.timer" <<U
+[Unit]
+Description=$4
+[Timer]
+$3
+Persistent=true
+RandomizedDelaySec=60
+[Install]
+WantedBy=timers.target
+U
+}
+unit price-to-pay-run    run    $'OnCalendar=*:0/30'          "Price to Pay: prices, reports, rates, messages" 1500
+unit price-to-pay-read   read   $'OnCalendar=*:17'            "Price to Pay: let a reader work through new reports" 3300
+unit price-to-pay-health health $'OnCalendar=*-*-* 09:20:00\nOnCalendar=*-*-* 17:20:00' "Price to Pay: is the watch itself alive" 300
+systemctl --user daemon-reload
+for n in "${names[@]}"; do systemctl --user enable --now "$n.timer"; done
+systemctl --user list-timers 'price-to-pay-*' --no-pager
+echo "on. Turn off: $code/ops/install.sh --off"
