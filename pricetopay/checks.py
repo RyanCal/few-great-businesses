@@ -2,6 +2,8 @@
 import re
 from datetime import date
 
+from .worth import present_value
+
 
 STATUS = ("great", "becoming", "no-price", "out")
 MODELS = ("free-cash-flow", "insurer", "broker", "heavy-investor")
@@ -10,6 +12,23 @@ METRICS = {"sales_growth", "sales_growth_3y", "gross_margin", "operating_margin"
            "return_on_capital", "return_on_new_money_3y", "share_count_growth", "share_pay_to_sales", "equipment_to_sales",
            "research_to_sales", "net_debt_to_fcf", "proven_tests_met", *(f"proven_test_{i}" for i in range(1, 10))}
 OPS = (">=", ">", "<=", "<")
+
+
+KNOWN = {
+    "file": "format ticker name cik status model report_currency price_currency round_to why review cases market_multiple margin base_points goals "
+            "events splits tags notes insurer broker heavy extra_cut look_again_at published read_forms taken_in",
+    "review": "date by floor fx start net start_why filing adjustments net_adjustments own_funds_adjustments as_of basis notes",
+    "review.filing": "form accession period_end filed",
+    "margin": "rule value", "published": "buy date",
+    "case": "g1 g2 forever lost earns fades short life long return_after growth_spending stakes why",
+    "step": "name millions kind quarter_end by_quarter source quote note",
+    "event": "date kind amount ratio note",
+    "goal": "id say kind metric over op value times by must points lost_when question where now source_of_line a_share note",
+    "lost_when": "op value times",
+    "insurer": "cost_ratio growth growth_last tax", "broker": "growth_last per_point rate_assumed required_capital",
+    "heavy": "growth market_base net operating shares tax upkeep upkeep_short",
+}
+KNOWN = {k: set(v.split()) for k, v in KNOWN.items()}
 
 
 class Mistake(ValueError):
@@ -25,6 +44,13 @@ def day(v):
         return isinstance(v, str) and len(v) == 10 and bool(date.fromisoformat(v))
     except ValueError:
         return False
+
+
+def odd(d, kind, where):
+    """A field nobody reads is a field somebody misspelt."""
+    if not isinstance(d, dict):
+        return [f"{where} has to be an object"]
+    return [f"{where}: I don't know the field `{k}`" for k in d if k not in KNOWN[kind]]
 
 
 def goals(L, where):
@@ -45,6 +71,11 @@ def goals(L, where):
         if g.get("by") and not day(g["by"]):
             bad(g, "`by` has to be a day like 2028-12-31")
         lost = g.get("lost_when")
+        out += odd(g, "goal", f"{where}, goal {g.get('id', '?')!r}")
+        if lost:
+            out += odd(lost, "lost_when", f"{where}, goal {g.get('id', '?')!r}, lost_when")
+            if not isinstance(lost.get("times", 1), int) or lost.get("times", 1) < 1:
+                bad(g, "`lost_when.times` has to be a whole number, 1 or more")
         if g.get("kind") == "read":
             if not g.get("question"):
                 bad(g, "a goal of kind `read` needs a `question`")
@@ -79,7 +110,7 @@ def scale_file(s):
         raise Mistake("; ".join(out))
 
 
-def company_file(c, scale=None):
+def company_file(c, scale=None, today=None):
     from .watch import Refused
     if not isinstance(c, dict):
         raise Refused("the file holds no company")
@@ -99,6 +130,11 @@ def company_file(c, scale=None):
     need(num(c.get("round_to", 5)) and c.get("round_to", 5) > 0, "`round_to` has to be above zero")
     r = c["review"]
     f = r.get("filing") or {}
+    out += odd(c, "file", "file") + odd(r, "review", "review") + odd(f, "review.filing", "review.filing")
+    for k in ("margin", "published", "insurer", "broker", "heavy"):
+        if c.get(k):
+            out += odd(c[k], k, k)
+    need(not today or not day(r.get("date")) or r["date"] <= today, "`review.date` lies in the future")
     need(day(r.get("date")), "`review.date` has to be a day like 2026-12-28")
     need(re.fullmatch(r"\d{10}-\d\d-\d{6}", str(f.get("accession"))), "`review.filing.accession` has to look like 0001234567-26-000123")
     need(day(f.get("period_end")), "`review.filing.period_end` has to be a day")
@@ -109,6 +145,7 @@ def company_file(c, scale=None):
     for k in ("adjustments", "net_adjustments", "own_funds_adjustments"):
         names = set()
         for a in r.get(k, []):
+            out += odd(a, "step", f"step {a.get('name')!r}")
             n = a.get("name")
             need(n and n not in names, f"every step in `{k}` needs a name of its own")
             names.add(n)
@@ -123,9 +160,13 @@ def company_file(c, scale=None):
         if not isinstance(k, dict):
             out.append(f"`cases.{name}` is missing")
             continue
+        out += odd(k, "case", f"case {name}")
         for g, lo, hi in (("g1", -0.5, 0.5), ("g2", -0.5, 0.5), ("forever", -0.2, 0.05), ("lost", 0, 1)):
             v = k.get(g, 0 if g == "lost" else None)
             need(num(v) and lo <= v <= hi, f"`cases.{name}.{g}` has to lie between {lo} and {hi}; 7% is 0.07")
+    if c["model"] != "heavy-investor" and not any("cases" in x or "case " in x for x in out):
+        low, middle, high = (present_value(1, c["cases"][k], 0.09) for k in ("low", "middle", "high"))
+        need(low <= middle <= high, "the low case has to be worth no more than the middle one, and the middle one no more than the high one")
     m = c.get("market_multiple")
     need(m is None or (num(m) and 0 < m < 200), "`market_multiple` has to be a number above zero, or null")
     mg = c.get("margin", {"rule": "none"})
@@ -136,6 +177,7 @@ def company_file(c, scale=None):
         need(scale, "the margin rule is `scale`, and there is no scale.json in the data folder")
         need(num(c.get("base_points", 0)) and 0 <= c.get("base_points", 0) <= 100, "`base_points` has to lie between 0 and 100")
     for e in c.get("events", []):
+        out += odd(e, "event", f"event of {e.get('date')}")
         need(e.get("kind") in ("dividend", "split") and day(e.get("date")), "every event needs `kind` (dividend or split) and `date`")
         need(num(e.get("amount" if e.get("kind") == "dividend" else "ratio")), f"event of {e.get('date')}: the number is missing")
     if c["model"] in ("insurer", "broker", "heavy-investor"):
@@ -155,7 +197,7 @@ def settings(c):
     except Exception:
         out.append(f"timezone {c['timezone']!r} is not known; write it like Europe/Berlin")
     q = c["quiet"]
-    if not (isinstance(q, list) and len(q) == 2 and all(re.fullmatch(r"[0-2]\d:[0-5]\d", str(x)) for x in q)):
+    if not (isinstance(q, list) and len(q) == 2 and all(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(x)) for x in q)):
         out.append('quiet has to be two times, like ["21:30", "08:00"]')
     if not num(c["yearly_return"]) or not 0.01 < c["yearly_return"] < 0.5:
         out.append("yearly_return has to be like 0.09")

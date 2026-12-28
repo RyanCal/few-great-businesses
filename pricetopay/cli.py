@@ -45,8 +45,7 @@ def cmd_run(cfg, store, a):
         print("another run is at work")
         return 0
     net, scale, bad = watch.net_for(cfg), scale_of(cfg), []
-    if scale:
-        store.mark("scale", json.dumps(scale))
+    goals.new_scale(store, cfg, scale)
 
     def step(name, fn):
         try:
@@ -81,8 +80,7 @@ def cmd_read(cfg, store, a):
 def cmd_add(cfg, store, a):
     """Take company files into the watch."""
     net, scale, bad = watch.net_for(cfg), scale_of(cfg), 0
-    if scale:
-        store.mark("scale", json.dumps(scale))
+    goals.new_scale(store, cfg, scale)
     if rates.average(store, "treasury_10y", 30) is None or a.rates:
         rates.fetch(store, net, ("EUR",))
         store.tried("rates", True)
@@ -139,6 +137,8 @@ def cmd_status(cfg, store, a):
         print(f"  {j['ticker']:6}{j['key']}  {age.days}d {age.seconds // 3600}h old, {j['tries']} tries  {(j['note'] or '')[:80]}")
     print()
     for s in store.all("SELECT * FROM step ORDER BY name"):
+        if " " in s["name"] and not s["fails"]:
+            continue
         print(f"  {s['name']:10} last good {s['last_ok'] or 'never'}  {('FAILS: ' + s['note'][:100]) if s['fails'] else ''}")
     n = store.one("SELECT count(*) n FROM message WHERE sent IS NULL")["n"]
     print(f"  {n} messages wait to be sent")
@@ -175,10 +175,42 @@ def cmd_jobs(cfg, store, a):
     out.mkdir(exist_ok=True)
     for j in store.all("SELECT * FROM job WHERE state!='done' ORDER BY created"):
         body = json.loads(j["body"])
-        words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
+        try:
+            words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
+        except Exception as e:
+            words = f"(The report could not be fetched, {type(e).__name__}. Open it yourself: {body['report']['url']})"
         p = out / f"{j['id']}-{j['ticker']}.md"
         p.write_text(reader.prompt_of(body, words, cfg["reader_text"]))
         print(p)
+    return 0
+
+
+def cmd_explain(cfg, store, a):
+    """Where a company's buy price comes from: cases, steps, who read what."""
+    c = store.company(a.ticker)
+    if c is None:
+        print(f"{a.ticker} isn't in the watch")
+        return 1
+    print(DISCLAIMER + "\n")
+    r, b = c["review"], store.buy(a.ticker)
+    print(f"{c['name']}, {c['status']}. {c['why']}")
+    print(f"Buy price {watch.money(b['new'] if b else None)}, {b['state'] if b else 'none'}. Rests on the {r['filing']['form']} to {r['filing']['period_end']}, "
+          f"reviewed {r['date']} by {r['by']}.")
+    body = json.loads(b["body"]) if b and b["body"] else None
+    if body:
+        print(f"Set by the {body['set_by']}, after a safety margin of {body['margin']:.0%}. Bought there, a year brings about "
+              + ", ".join(f"{v:.1%} in the {k} case" for k, v in body["returns"].items()) + ".")
+        print(f"The low case has to bring {body['floor'] or r.get('floor'):.2%}, what the 10-year Treasury paid when that was last counted.")
+        print("Starts from " + ", ".join(f"{k.replace('_', ' ')} {v:,.2f}" for k, v in body["inputs"].items() if v is not None) + ".")
+    for k, words in (("adjustments", "Steps from the reported to a normal year"), ("net_adjustments", "Steps in cash and debt"),
+                     ("own_funds_adjustments", "Steps in own funds")):
+        for i, s in enumerate(r.get(k, [])):
+            if not i:
+                print(words + ", in millions:")
+            print(f"  {s.get('millions', s.get('by_quarter'))}  {s['name']}, {s['kind']}. {s.get('source', '')}")
+    for g in goals.goals_of(store, c):
+        st = store.one("SELECT * FROM goal_state WHERE ticker=? AND id=?", a.ticker, g["id"])
+        print(f"Goal {st['state'] if st else 'open'}: {g['say']} ({st['note'] if st else 'not checked yet'})")
     return 0
 
 
@@ -294,8 +326,13 @@ def cmd_check(cfg, store, a):
     for c in store.companies("great", "becoming"):
         b = store.buy(c["ticker"])
         body = json.loads(b["body"])
-        x, p, m, base, margin = watch.work_out(store, cfg, c, b["accession"], scale, confirmed=b["state"] == "confirmed",
-                                               floor=body.get("floor") or c["review"].get("floor") or watch._floor(store))
+        try:
+            x, p, m, base, margin = watch.work_out(store, cfg, c, b["accession"], scale, confirmed=b["state"] == "confirmed",
+                                                   floor=body.get("floor") or c["review"].get("floor") or watch._floor(store))
+        except Unclear as e:
+            bad += 1
+            print(f"{c['ticker']:6}{watch.money(b['new']):>8} can't be worked out again now: {e}")
+            continue
         # after a split the price in use isn't rounded to the usual step
         same = p.buy == b["new"] or b["cause"] == "split" and p.raw and abs(p.raw / b["raw"] - 1) < 0.002
         bad += not same
@@ -310,7 +347,7 @@ def export(cfg, store):
 
     def table(name, sql):
         rows = store.all(sql)
-        tmp = d / f".{name}"
+        tmp = d / f".{name}.{os.getpid()}"
         with open(tmp, "w", newline="") as f:
             w = csv.writer(f)
             if rows:
@@ -328,7 +365,9 @@ def export(cfg, store):
         text = json.dumps(c, indent=1, ensure_ascii=False)
         p = d / "companies" / f"{c['ticker']}.json"
         if not p.exists() or p.read_text() != text:
-            p.write_text(text)
+            tmp = p.with_name(f".{p.name}.{os.getpid()}")
+            tmp.write_text(text)
+            tmp.replace(p)
 
 
 def main(argv=None):
@@ -338,7 +377,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
                      ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check),
-                     ("accept", cmd_accept), ("clear", cmd_clear), ("backup", cmd_backup), ("demo", cmd_demo)):
+                     ("explain", cmd_explain), ("accept", cmd_accept), ("clear", cmd_clear), ("backup", cmd_backup), ("demo", cmd_demo)):
         p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
         p.set_defaults(fn=fn)
         if name == "run":
@@ -349,7 +388,7 @@ def main(argv=None):
             p.add_argument("files", nargs="+")
             p.add_argument("--rates", action="store_true", help="fetch the interest rates again first")
             p.add_argument("--back", action="store_true", help="take a file that stands on an older report than the watch does")
-        if name in ("history", "accept", "clear"):
+        if name in ("history", "explain", "accept", "clear"):
             p.add_argument("ticker", type=str.upper)
         if name == "accept":
             p.add_argument("--by", default="the owner")

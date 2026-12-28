@@ -37,12 +37,14 @@ class Refused(Exception):
 def add_company(store, cfg, net, c, scale=None, back=False):
     """Take a company into the watch, or take a changed file. Its published price must follow from its own inputs."""
     from .checks import company_file
-    company_file(c, scale)
+    company_file(c, scale, (store.clock().date() + timedelta(days=1)).isoformat())       # it may be tomorrow already where the file was written
     c.setdefault("tags", {})
     c["splits"] = c.get("splits", []) + [{"date": e["date"], "ratio": e["ratio"]} for e in c.get("events", []) if e["kind"] == "split"
                                          and e["date"] <= store.clock().date().isoformat()]
     c["events"] = [e for e in c.get("events", []) if e["kind"] != "split" or e["date"] > store.clock().date().isoformat()]
     t, r = c["ticker"], c["review"]
+    for k in ("as_of", "basis"):                # the watch's own notes; whoever hands in a file starts afresh
+        r.pop(k, None)
     want = r["filing"]["accession"]
     old = store.company(t)
     if old:
@@ -50,16 +52,23 @@ def add_company(store, cfg, net, c, scale=None, back=False):
             raise Refused(f"{t}: the watch already stands on a newer report ({old['review']['filing']['period_end']}) than this file "
                           f"({r['filing']['period_end']}). Start from data/export/companies/{t}.json, or say --back")
         known = {s["date"] for s in c["splits"]}
-        c["splits"] += [s for s in old.get("splits", []) if s["date"] not in known]
+        # not marked as counted: a file from before a split still has to go into the new shares
+        c["splits"] += [{"date": s["date"], "ratio": s["ratio"]} for s in old.get("splits", []) if s["date"] not in known]
     for s in c["splits"]:                       # a file from before a split still counts in the old shares
         if s["date"] > r["date"] and not s.get("counted"):
             models.split_review(c, s["ratio"])
         s["counted"] = True
     c["taken_in"] = store.clock().date().isoformat()
-    if scale:
+    if scale and not store.mark("scale"):
         store.mark("scale", json.dumps(scale))
+    if r.get("floor") is None:
+        r["floor"] = _floor(store)
+    if r.get("fx") is None and c.get("report_currency", "USD") != c.get("price_currency", "USD"):
+        r["fx"] = _rates(store, c, {"period_end": r["filing"]["period_end"]})["fx"]
     fetch_reports(store, net, c, want)
     with store.whole():         # refused means nothing of it stays
+        if old:
+            goals.forget_changed(store, t, old.get("goals", []), c.get("goals", []))
         store.save_company(c)
         base = _base(store, c)
         if goals.goals_of(store, c):
@@ -339,9 +348,12 @@ def process_filing(store, cfg, accession, scale=None):
             why = [f"a figure is missing or unclear ({e})"]
         if m is not None:
             store.run("INSERT OR REPLACE INTO measure VALUES(?,?,?,?,?)", m["accession"], t, m["period_end"], json.dumps(m), store.stamp)
+        try:
             b = book(store, c, f.period_end, years=goals.needs_years(store, c))
             if b.now.id == accession:
                 goals.check(store, c, b, accession, doubtful=bool(why))
+        except Unclear as e:
+            goals.cannot_check(store, c, accession, f, str(e))
         change = moved(x, p, last) if p else []
         if c["status"] not in ("no-price", "out") and not (late and p is None):
             store.add_price(t, p.buy if p else None, p.raw if p else None, "held" if why else "provisional", "filing",
@@ -388,7 +400,10 @@ def look_for_reports(store, cfg, net, scale=None):
 
 def _look_at(store, cfg, net, c, scale):
     t, new = c["ticker"], 0
-    since = (store.clock().date() - timedelta(days=200)).isoformat()
+    seen = store.one("SELECT last_ok FROM step WHERE name=?", f"reports {t}")
+    last = seen["last_ok"][:10] if seen and seen["last_ok"] else c.get("taken_in") or c["review"]["date"]
+    back = (store.clock().date() - D(last)).days
+    since = (store.clock().date() - timedelta(days=200 + back)).isoformat()         # after a long silence, as far back as needed
     known = {r["accession"] for r in store.all("SELECT accession FROM filing WHERE ticker=?", t)}
     letters = tuple(c.get("read_forms", ()))
     for f in reversed(sec.listing(net, c["cik"], sec.FORMS + letters, since=since)):
@@ -449,6 +464,10 @@ def look_at_prices(store, cfg, src):
         _split(store, t, d, ratio)
     for t in fresh:
         store.mark(f"splits:{t}", "known")
+    for c in store.companies("great", "becoming", "no-price"):
+        for e in c.get("events", []):
+            if e["kind"] == "split" and e["date"] <= today:          # announced in the company file
+                _split(store, c["ticker"], e["date"], e["ratio"])
     missing, seen = [], {}
     for t in tickers:
         days = closes.get(t) or {}
@@ -474,7 +493,7 @@ def _take_prices(store, c, days, source):
             told_before = store.one("SELECT 1 FROM quote WHERE ticker=? AND day>=?", t, d) and store.mark(f"jump:{t}:{d}")
             if abs(jump) > JUMP and not told_before:
                 store.mark(f"jump:{t}:{d}", "seen")
-                store.mark(f"doubt:{t}", json.dumps({"day": d, "from": was, "to": days[d]}))
+                store.mark(f"doubt:{t}", json.dumps({"since": last_day, "day": d, "from": was, "to": days[d]}))
         was, last_day = days[d], d
         store.run("INSERT OR REPLACE INTO quote VALUES(?,?,?,?,?)", t, d, days[d], source, store.stamp)
     day = max(days)
@@ -488,7 +507,7 @@ def _reached(store, c, day, close):
     if doubt and (D(day) - D(doubt["day"])).days > 30:       # a split would be on record by now
         store.mark(f"doubt:{t}", "")
         doubt = None
-    care = (f"\n\nCareful: it went from {money(doubt['from'])} to {money(doubt['to'])} on {doubt['day']}. That can be bad news, a split or a "
+    care = (f"\n\nCareful: it went from {money(doubt['from'])} on {doubt['since']} to {money(doubt['to'])} on {doubt['day']}. That can be bad news, a split or a "
             "spin-off, and I found no split on record. After a split this buy price is wrong. Look it up first." if doubt else "")
     if not last or last["new"] is None or c["status"] == "no-price":
         look = c.get("look_again_at")
@@ -515,7 +534,7 @@ def _reached(store, c, day, close):
             store.mark(f"reached:{t}", "")
         if doubt and not doubt.get("said"):
             store.mark(f"doubt:{t}", json.dumps({**doubt, "said": 1}))
-            store.say(f"jump:{t}:{doubt['day']}", f"{c['name']} went from {money(doubt['from'])} to {money(doubt['to'])} in a day, and I found no "
+            store.say(f"jump:{t}:{doubt['day']}", f"{c['name']} went from {money(doubt['from'])} on {doubt['since']} to {money(doubt['to'])} on {doubt['day']}, and I found no "
                       f"split on record. Your buy price stays at {money(last['new'])}; after a split it would be wrong.")
 
 
@@ -584,6 +603,8 @@ def _new_rate(store, cfg, c, floor, scale):
     last = store.buy(t)
     if not last or not last["body"] or store.held(t):
         return False
+    if store.one("SELECT 1 FROM filing WHERE ticker=? AND state='new'", t):
+        return False                 # a report is on its way in; the rate comes right after it
     body = json.loads(last["body"])
     used = body.get("floor") or c["review"].get("floor")
     if used is None:
@@ -595,7 +616,7 @@ def _new_rate(store, cfg, c, floor, scale):
             fx = now_fx
     if abs(floor - used) < FLOOR_STEP and not fx:
         return False
-    acc = newest(store, c)
+    acc = last["accession"]
     x, p, m, base, margin = work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor, cause="rate")
     store.add_price(t, p.buy, p.raw, last["state"], "rate", accession=acc, body=_body(c, x, p, m, margin, floor, fx), moved=[
         {"input": "treasury_10y", "say": "10-year Treasury yield", "old": round(used * 100, 2), "new": round(floor * 100, 2)}])

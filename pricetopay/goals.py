@@ -227,6 +227,49 @@ def check(store, c, b, accession, doubtful=False):
         store.run("INSERT OR REPLACE INTO goal VALUES(?,?,?,?,?,?,?)", c["ticker"], g["id"], accession, b.now.end, v, ok, note)
 
 
+def cannot_check(store, c, accession, f, why):
+    """The report is in, and its goals can't be told from it: that has to show, or two good reports around it look like a row."""
+    for g in goals_of(store, c):
+        if g["kind"] == "number" and (f.annual or not _yearly(g)):
+            store.run("INSERT OR REPLACE INTO goal VALUES(?,?,?,?,?,?,?)", c["ticker"], g["id"], accession, f.period_end, None, None, why[:200])
+
+
+RULE = ("kind", "metric", "over", "op", "value", "times", "lost_when", "question")
+
+
+def forget_changed(store, ticker, old, new):
+    """A goal with another rule is another goal, whatever its name."""
+    was = {g["id"]: [g.get(k) for k in RULE] for g in old}
+    for g in new:
+        if g["id"] in was and was[g["id"]] != [g.get(k) for k in RULE]:
+            store.run("DELETE FROM goal WHERE ticker=? AND id=?", ticker, g["id"])
+            store.run("DELETE FROM goal_state WHERE ticker=? AND id=?", ticker, g["id"])
+
+
+def new_scale(store, cfg, scale):
+    """scale.json changed: the shared goals, the points and the margins follow for every company on the scale."""
+    from . import watch
+    before = store.mark("scale")
+    if scale is None or before == json.dumps(scale):
+        return []
+    out = []
+    for c in store.companies("great", "becoming"):
+        t = c["ticker"]
+        if (c.get("margin") or {}).get("rule") != "scale":
+            continue
+        with store.whole():
+            forget_changed(store, t, json.loads(before or "{}").get("goals", []), scale.get("goals", []))
+            store.mark("scale", json.dumps(scale))
+            look_back(store, c, watch.newest(store, c))
+            said = _price_after(store, cfg, c, scale)
+            if said:
+                store.say(f"scale:{t}:{store.stamp}", f"{c['name']}: the scale changed.\n\n" + "\n".join(said))
+                out.append(t)
+            store.mark("scale", before or "{}")          # until every company is through
+    store.mark("scale", json.dumps(scale))
+    return out
+
+
 def _run_of(rows, test):
     n = 0
     for r in rows:
@@ -270,7 +313,9 @@ def state_of(store, c, g):
             return "met", "inside the gap, still counts"
         if lost and _run_of(known, lambda v: v == 0) >= lost.get("times", 1):
             return "lost", "it fell back"
-        return ("met", "still counts") if not rows or lost else ("lost", "it fell back")
+        if lost or not known or ok(known[0]["value"]):       # not enough known in a row is no reason to take it away
+            return "met", "still counts"
+        return "lost", "it fell back"
     if g.get("by") and store.clock().date().isoformat() > g["by"]:
         return "missed", f"not reached by {g['by']}"
     if rows and rows[0]["value"] is None and g["kind"] == "number":
@@ -313,7 +358,8 @@ def look_back(store, c, upto):
             except Unclear:
                 continue
             if b.now.id == r["accession"]:
-                check(store, c, b, r["accession"])
+                open_ = store.one("SELECT 1 FROM job WHERE key=? AND state!='done'", "read:" + r["accession"])
+                check(store, c, b, r["accession"], doubtful=bool(open_ and store.held(c["ticker"])))
     update(store, c, None)
 
 
@@ -392,7 +438,7 @@ def _price_after(store, cfg, c, scale):
     words = f"Its confidence is now {pts} of 100, which asks for a safety margin of {aim:.0%} instead of {was:.0%}."
     if aim < was and last["state"] != "confirmed":
         return [words + " The smaller margin counts once the report has been read."]
-    acc, floor = watch.newest(store, c), watch._floor_in_use(store, c)
+    acc, floor = last["accession"], watch._floor_in_use(store, c)
     x, p, m, base, margin = watch.work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor)
     store.add_price(t, p.buy, p.raw, last["state"], "goal", accession=acc, body=watch._body(c, x, p, m, margin, floor),
                     moved=watch.moved(x, p, last))

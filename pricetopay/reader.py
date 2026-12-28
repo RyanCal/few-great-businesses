@@ -4,6 +4,7 @@ A job carries everything a reader needs, so that any AI, or a person, can do it.
 answers; it changes nothing. The code checks each answer: a quote has to stand in the report, and a
 step that is too large goes to the owner instead of into the price.
 """
+import gzip
 import json
 import os
 import re
@@ -51,14 +52,18 @@ Answer with one JSON object and nothing else:
 """
 
 
+def earlier(c):
+    r = c["review"]
+    return {"date": r["date"], "report": r["filing"]["period_end"], "start": r.get("start"), "net": r.get("net"), "steps": r.get("adjustments", []),
+            "net_steps": r.get("net_adjustments", []), "why": r.get("start_why")}
+
+
 def job_for(c, f, m, why, change=(), x=None, p=None, asked=()):
     """What the queue keeps: enough to do the work without this program."""
-    r = c["review"]
     return {
         "company": c["name"], "ticker": c["ticker"], "why_we_own_it": c["why"], "model": c["model"],
         "report": {"form": f.form, "period_end": f.period_end, "filed": f.filed, "url": f.url, "accession": f.accession},
-        "earlier_review": {"date": r["date"], "start": r["start"], "net": r.get("net"), "steps": r.get("adjustments", []),
-                           "net_steps": r.get("net_adjustments", []), "why": r.get("start_why")},
+        "earlier_review": earlier(c),
         "figures": {k: v for k, v in (m or {}).items() if isinstance(v, (int, float, str))},
         "sums": {k: v for k, v in (x or {}).items() if isinstance(v, (int, float))},
         "buy_price": p.buy if p else None, "doubts": list(why), "changed": list(change),
@@ -165,9 +170,13 @@ def _day(v):
         return False
 
 
+MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+
+
 def fits(quote, millions):
     """Does the quote hold the amount? A step is after tax, so it may be up to 45% smaller than the figure quoted."""
     m = abs(millions)
+    quote = re.sub(rf"(?i)\b(?:{MONTHS})[a-z]*\.? \d{{1,2}}(?:, ?\d{{4}})?|\d{{4}}-\d\d-\d\d|\b(?:note|item|part|page|section|form) \d+[a-z]?", " ", quote)
     for x in re.findall(r"\d[\d,]*(?:\.\d+)?", quote):
         if re.fullmatch(r"(?:19|20)\d\d", x):
             continue
@@ -256,7 +265,6 @@ def apply(store, cfg, job_id, who, answer, dropped, scale=None, by_owner=False):
                       g["value"], int(g["ok"]), f"“{g['quote'][:200]}”")
         row = store.one("SELECT * FROM filing WHERE accession=?", acc)
         top = watch.newest(store, c)
-        same_day = store.one("SELECT period_end FROM filing WHERE accession=?", top)["period_end"] == body["report"]["period_end"]
         stands = c["review"]["filing"]
         if row is None or row["facts"] is None:
             store.leave_job(job_id, "done", result)
@@ -269,6 +277,18 @@ def apply(store, cfg, job_id, who, answer, dropped, scale=None, by_owner=False):
             store.say(f"unsure:{acc}", f"{c['name']}: the report has been read, and the figures don't describe a normal year. "
                       f"{answer['why']}\n{stays} It needs a proper look.\n{url}")
             return "owner"
+        has_figures = len(json.loads(gzip.decompress(row["facts"]))) > 50
+        if has_figures and acc != top and watch.book(store, c, row["period_end"]).now.id != acc:
+            store.leave_job(job_id, "done", result, "a corrected version of this report counts")
+            return "noted"
+        top_open = acc != top and store.one("SELECT 1 FROM job WHERE key=? AND state!='done'", "read:" + top)
+        if not has_figures or (acc != top and top_open and (row["period_end"], row["accepted"]) <= (
+                stands["period_end"], _accepted(store, stands["accession"]))):
+            # an amendment without figures, or a correction of something the newest report builds on, which still has to be read itself
+            store.leave_job(job_id, "done", result)
+            store.say(f"read:{acc}", f"{c['name']}: {body['report']['form']} to {body['report']['period_end']} has been read, no change to the buy price. "
+                      f"{answer['summary']}\n{url}")
+            return "noted"
         said = []
         if goals.goals_of(store, c):
             # what the figures say about the goals counts now that somebody has read the report
@@ -280,13 +300,8 @@ def apply(store, cfg, job_id, who, answer, dropped, scale=None, by_owner=False):
             if said or answer["summary"]:
                 store.say(f"read:{acc}", f"{c['name']}: the new report has been read. {answer['summary']}\n" + "\n".join(said + [url]))
             return "noted"
-        # which report the review moves to: this one; or the newest, when this one corrects something the newest builds on
-        corrects = acc != top and (body["report"]["form"].endswith("/A") or same_day)
-        aim = top if corrects else acc
-        aim_row = store.one("SELECT * FROM filing WHERE accession=?", aim)
-        if aim != top and (aim_row["period_end"], aim_row["accepted"]) <= (stands["period_end"], _accepted(store, stands["accession"])):
-            store.leave_job(job_id, "done", result, "a newer review stands")
-            return "noted"
+        # which report the review moves to: this one; or the newest, when that one has been read already and this one changes what it builds on
+        aim = top if acc != top and stands["accession"] == top else acc
         return _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, scale, said, result, by_owner)
 
 
@@ -309,9 +324,12 @@ def _steps_after(c, answer, report, grown):
         elif s["kind"] == "every-year":
             s = {**s, "millions": round(s["millions"] * grown, 3)}       # it has grown with sales since it was written down
         steps.append(s)
+    # two reports in a row show the same refund: it counts once
+    fresh = [s for s in answer["new_steps"] if not any(k["kind"] == s["kind"] and k.get("quarter_end") == s.get("quarter_end") and "millions" in k
+                                                       and abs(k["millions"] - s["millions"]) <= 0.03 * abs(s["millions"]) for k in steps)]
     return steps + [{"name": s["name"], "millions": s["millions"], "kind": s["kind"],
                      "source": f"{report['form']} {report['period_end']}: “{s['quote'][:160]}”",
-                     **({"quarter_end": s["quarter_end"]} if s["kind"] == "one-off" else {})} for s in answer["new_steps"]]
+                     **({"quarter_end": s["quarter_end"]} if s["kind"] == "one-off" else {})} for s in fresh]
 
 
 def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, scale, said, result, by_owner):
@@ -339,7 +357,7 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
     except (Unclear, ZeroDivisionError) as e:
         store.leave_job(job_id, "owner", result, str(e))
         store.say(f"unsure:{acc}", f"{c['name']}: the report has been read, but a figure the sum needs is missing ({e}). "
-                  f"The buy price stays at {watch.money(last['new'])}.\n{url}")
+                  f"The buy price stays at {watch.money(last['new'])}.\n" + "".join(s + "\n" for s in said) + url)
         return "owner"
     big = abs(x["start"] / x0["start"] - 1) > cfg["limits"]["start"] if x0["start"] else True
     far = last["new"] and (not like.buy or abs(like.buy / last["new"] - 1) > 2 * cfg["limits"]["price"])
@@ -347,7 +365,7 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
         store.leave_job(job_id, "owner", result, f"would go to {watch.money(p.buy)}")
         store.say(f"yours:{acc}", f"{c['name']}: after reading, the buy price would go from {watch.money(last['new'])} to "
                   f"{watch.money(p.buy)}. That's too big a step to take by itself, so it stays until you look.\n"
-                  f"{answer['summary']}\n{url}\nTo take it: accept {t}")
+                  f"{answer['summary']}\n" + "".join(s + "\n" for s in said) + f"{url}\nTo take it: accept {t}")
         return "owner"
     if c["model"] == "heavy-investor":
         c["heavy"].update({k: round(x[k], 4) for k in ("operating", "upkeep", "upkeep_short", "growth", "net", "shares", "market_base")})
@@ -367,8 +385,10 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
     c.pop("published", None)
     store.save_company(c)
     store.leave_job(job_id, "done", result)
+    for j in store.all("SELECT id,body FROM job WHERE ticker=? AND state!='done'", t):      # the next reader has to know these steps
+        store.run("UPDATE job SET body=? WHERE id=?", json.dumps({**json.loads(j["body"]), "earlier_review": earlier(c)}, ensure_ascii=False), j["id"])
     if aim != top:
-        return _carry_on(store, cfg, c, scale, last, top, floor, who, answer, said, f)
+        return _carry_on(store, cfg, c, scale, last, held, top, floor, who, answer, said, f, (x, p, m, margin, aim))
     change = watch.moved(x, p, last)
     store.add_price(t, p.buy, p.raw, "confirmed", "reader", accession=aim, moved=change,
                     body=watch._body(c, x, p, m, margin, floor), note=f"read by {who}: {answer['summary']}")
@@ -382,11 +402,21 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
     return "firm"
 
 
-def _carry_on(store, cfg, c, scale, last, top, floor, who, answer, said, f):
+def _carry_on(store, cfg, c, scale, last, held, top, floor, who, answer, said, f, read):
     """The report just read isn't the newest any more: its review stands, and the newest report is counted from there."""
     t = c["ticker"]
-    x, p, m, base, margin = watch.work_out(store, cfg, c, top, scale, floor=floor)
-    why = watch.doubts(cfg, c, m, base, x, p, last)
+    try:
+        x, p, m, base, margin = watch.work_out(store, cfg, c, top, scale, floor=floor)
+        why = watch.doubts(cfg, c, m, base, x, p, last)
+    except (Unclear, ZeroDivisionError) as e:        # the newest can't be worked out: the report just read sets the price until it can
+        x, p, m, margin, aim = read
+        store.add_price(t, p.buy, p.raw, "confirmed", "reader", accession=aim, moved=watch.moved(x, p, last),
+                        body=watch._body(c, x, p, m, margin, floor), note=f"read by {who}: {answer['summary']}")
+        store.add_price(t, None, None, "held", "reader", accession=top, note=f"a figure is missing or unclear ({e})")
+        store.say(f"read:{f['accession']}", f"{c['name']}: buy price {watch.money(last['new'])} → {watch.money(p.buy)}, now that the report to "
+                  f"{f['period_end']} has been read. The newest one still waits, with a figure missing.\n\n{answer['summary']}\n"
+                  + "\n".join(list(said) + [f["url"]]))
+        return "firm"
     change = watch.moved(x, p, last)
     store.add_price(t, p.buy, p.raw, "held" if why else "provisional", "reader", accession=top, moved=change,
                     body=watch._body(c, x, p, m, margin, floor), note="; ".join(why) or f"{f['period_end']} read by {who}: {answer['summary']}")
@@ -402,15 +432,19 @@ PLAIN_YES = {"verdict": "agree", "why": "", "summary": "Taken as it is.", "old_s
 
 def accept(store, cfg, ticker, who, scale=None):
     """The owner says yes to the newest report of a company: with the reader's answer if there is one, else as the code has it."""
-    job = store.one("SELECT * FROM job WHERE ticker=? AND state IN ('owner','waiting','running') ORDER BY id DESC LIMIT 1", ticker)
-    if job is None:
+    def age(j):
+        r = json.loads(j["body"])["report"]
+        return r["period_end"], r["filed"], j["id"]
+    jobs = sorted(store.all("SELECT * FROM job WHERE ticker=? AND state!='done'", ticker), key=age)
+    if not jobs:
         return f"nothing waits for {ticker}"
+    job = jobs[-1]
     answer = {**PLAIN_YES, **{k: v for k, v in json.loads(job["result"] or "{}").items() if k in PLAIN_YES and k != "alarms"}, "verdict": "agree"}
     with store.whole():
         done = apply(store, cfg, job["id"], who, answer, [], scale, by_owner=True)
         if done == "firm":         # earlier reports are settled with it
-            store.run("UPDATE job SET state='done', finished=?, note='settled with a later report' WHERE ticker=? AND state!='done' AND id<?",
-                      store.stamp, ticker, job["id"])
+            for j in jobs[:-1]:
+                store.run("UPDATE job SET state='done', finished=?, note='settled with a later report' WHERE id=? AND state!='done'", store.stamp, j["id"])
     return done
 
 
