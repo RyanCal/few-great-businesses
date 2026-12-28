@@ -1,0 +1,52 @@
+import io
+import unittest
+import urllib.error
+
+from pricetopay.net import Gone, Net, Offline
+
+
+def server(*answers):
+    seen = []
+
+    class R(io.BytesIO):
+        headers = {}
+
+    def opener(req, timeout):
+        a = answers[min(len(seen), len(answers) - 1)]
+        seen.append(req.full_url)
+        if isinstance(a, int):
+            raise urllib.error.HTTPError(req.full_url, a, "", {}, None)
+        if isinstance(a, Exception):
+            raise a
+        return R(a)
+    return opener, seen
+
+
+class TestNet(unittest.TestCase):
+    def net(self, *answers):
+        opener, seen = server(*answers)
+        return Net("t", per_second=1e6, opener=opener, sleep=lambda s: None), seen
+
+    def test_tries_again_after_trouble(self):
+        n, seen = self.net(OSError("dns"), 503, b"ok")
+        self.assertEqual(n.get("https://a.example/x"), b"ok")
+        self.assertEqual(len(seen), 3)
+
+    def test_not_there_is_not_trouble(self):
+        n, _ = self.net(404)
+        self.assertRaises(Gone, n.get, "https://a.example/x")
+
+    def test_turned_away_means_stop_asking(self):
+        n, seen = self.net(403, b"ok")
+        self.assertRaises(Offline, n.get, "https://a.example/x")
+        self.assertRaises(Offline, n.get, "https://a.example/y")
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(n.get("https://b.example/y"), b"ok")
+
+    def test_not_json(self):
+        n, _ = self.net(b"<html>")
+        self.assertRaises(Offline, n.json, "https://a.example/x")
+
+
+if __name__ == "__main__":
+    unittest.main()

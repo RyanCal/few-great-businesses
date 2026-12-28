@@ -16,7 +16,7 @@ class Offline(Exception):
 
 
 class Net:
-    def __init__(self, user_agent, per_second=6, tries=4, timeout=40, sleep=time.sleep, opener=None):
+    def __init__(self, user_agent, per_second=4, tries=4, timeout=40, sleep=time.sleep, opener=None):
         self.user_agent = user_agent
         self.gap = 1.0 / per_second
         self.tries = tries
@@ -25,6 +25,7 @@ class Net:
         self._open = opener or urllib.request.urlopen
         self._lock = threading.Lock()
         self._last = {}
+        self._closed = {}      # host -> until when not to ask it again
 
     def _wait(self, host):
         with self._lock:
@@ -38,6 +39,8 @@ class Net:
         host = url.split("/")[2]
         why = ""
         for n in range(self.tries):
+            if time.monotonic() < self._closed.get(host, 0):
+                raise Offline(f"{host}: turned this program away, not asked again for ten minutes")
             self._wait(host)
             req = urllib.request.Request(
                 url, headers={"User-Agent": self.user_agent, "Accept-Encoding": "gzip", **(headers or {})})
@@ -53,6 +56,10 @@ class Net:
                 if e.code in (404, 410):
                     raise Gone(url) from None
                 why = f"HTTP {e.code}"
+                if e.code in (403, 429):       # it says no: stop asking, don't knock harder
+                    self._closed[host] = time.monotonic() + 600
+                    raise Offline(f"{host}: HTTP {e.code}, it turned this program away. The SEC does that above 10 requests "
+                                  "a second, or when `contact` doesn't say who is asking") from None
                 if e.code in (400, 401, 405):
                     break
             except Offline:
