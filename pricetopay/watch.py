@@ -28,7 +28,7 @@ def money(v):
 
 
 def net_for(cfg):
-    return Net(user_agent(cfg))
+    return Net(user_agent(cfg), contact=cfg["contact"])
 
 
 # -- companies in ------------------------------------------------------------------------------------

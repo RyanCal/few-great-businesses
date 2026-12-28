@@ -1,7 +1,7 @@
 # Copy this file to a private folder of your own. Keys never go in here, only the path of the file that holds them.
 
 data = "data"                          # beside this file; everything the watch knows lives there
-contact = "contact via repository"     # who you are, for the SEC. An address where you can be reached is the polite choice
+contact = ""     # an address where you can be reached. The SEC asks for it and turns away programs that don't give one
 timezone = "Europe/Berlin"
 quiet = ["21:30", "08:00"]             # no messages in between
 yearly_return = 0.09                   # what you ask of your money, a year

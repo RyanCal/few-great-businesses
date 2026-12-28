@@ -25,8 +25,9 @@ class _SameHost(urllib.request.HTTPRedirectHandler):
 
 
 class Net:
-    def __init__(self, user_agent, per_second=4, tries=4, timeout=40, sleep=time.sleep, opener=None):
+    def __init__(self, user_agent, per_second=4, tries=4, timeout=40, sleep=time.sleep, opener=None, contact=""):
         self.user_agent = user_agent
+        self.contact = contact          # for the SEC, which asks for it, and for nobody else
         self.gap = 1.0 / per_second
         self.tries = tries
         self.timeout = timeout
@@ -35,6 +36,9 @@ class Net:
         self._lock = threading.Lock()
         self._last = {}
         self._closed = {}      # host -> until when not to ask it again
+
+    def agent_for(self, host):
+        return f"{self.user_agent} {self.contact}" if self.contact and (host == "sec.gov" or host.endswith(".sec.gov")) else self.user_agent
 
     def _wait(self, host):
         with self._lock:
@@ -52,7 +56,7 @@ class Net:
                 raise Offline(f"{host}: turned this program away, not asked again for ten minutes")
             self._wait(host)
             req = urllib.request.Request(
-                url, headers={"User-Agent": self.user_agent, "Accept-Encoding": "gzip", **(headers or {})})
+                url, headers={"User-Agent": self.agent_for(host), "Accept-Encoding": "gzip", **(headers or {})})
             try:
                 with self._open(req, timeout=self.timeout) as r:
                     body = r.read(max_bytes + 1)

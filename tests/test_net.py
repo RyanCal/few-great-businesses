@@ -47,6 +47,12 @@ class TestNet(unittest.TestCase):
         n, _ = self.net(b"<html>")
         self.assertRaises(Offline, n.json, "https://a.example/x")
 
+    def test_contact_goes_to_the_sec_only(self):
+        n = Net("me/1", contact="me@example.com")
+        self.assertIn("me@example.com", n.agent_for("www.sec.gov"))
+        for host in ("data.alpaca.markets", "home.treasury.gov", "notsec.gov", "sec.gov.example.com"):
+            self.assertNotIn("me@example.com", n.agent_for(host))
+
 
 if __name__ == "__main__":
     unittest.main()

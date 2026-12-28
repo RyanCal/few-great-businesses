@@ -9,7 +9,7 @@ DEFAULT = {
     "data": "data",
     "timezone": "Europe/Berlin",
     "quiet": ["21:30", "08:00"],
-    "contact": "contact via repository",   # the SEC asks automated clients to say who they are
+    "contact": "",          # the SEC asks automated clients to say who runs them, and turns away those that don't
     "yearly_return": 0.09,
     "prices": {"source": "alpaca", "env": "", "file": ""},
     "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
@@ -54,4 +54,4 @@ def load(path):
 
 def user_agent(c):
     from . import __version__
-    return f"price-to-pay/{__version__} (automated reader of public reports; {c['contact']})"
+    return f"price-to-pay/{__version__} (automated reader of public reports)"
