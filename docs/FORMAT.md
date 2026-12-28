@@ -1,0 +1,124 @@
+# The company file, the goals and the scale
+
+One JSON file per company, named TICKER.json. `python3 -m pricetopay add FILE` takes it in; the program works the price out itself. `scale.json` lies in the data folder.
+
+Money per share is in the price's currency. Shares of one are fractions (0.10 is 10%). Dates are YYYY-MM-DD. Every figure says which filing it comes from. "Free cash flow" always means operating cash minus equipment minus software minus share pay.
+
+## The company file
+
+```json
+{
+  "format": 1,
+  "ticker": "EXMP",
+  "name": "Example Tools",
+  "cik": 1234567,
+  "status": "becoming",
+  "model": "free-cash-flow",
+  "report_currency": "USD",
+  "price_currency": "USD",
+  "round_to": 5,
+  "why": "One sentence: the moat and the number that shows it.",
+  "review": {
+    "date": "2026-12-28",
+    "by": "you, or an AI",
+    "filing": {"form": "10-Q", "accession": "0001234567-26-000123", "period_end": "2026-09-30"},
+    "start": 4.10,
+    "net": 1.20,
+    "start_why": "Last twelve months, without a tariff refund.",
+    "adjustments": [
+      {"name": "tariff refund", "millions": -39.0, "kind": "one-off", "quarter_end": "2026-06-30", "source": "10-Q June 2026, note 9"},
+      {"name": "taxes put off", "millions": -20.0, "kind": "every-year", "source": "10-K 2025, tax note"}
+    ]
+  },
+  "cases": {
+    "low":    {"g1": 0.03, "g2": 0.03, "forever": 0.025, "lost": 0.33},
+    "middle": {"g1": 0.07, "g2": 0.05, "forever": 0.03,  "lost": 0},
+    "high":   {"g1": 0.10, "g2": 0.07, "forever": 0.035, "lost": 0}
+  },
+  "market_multiple": 23.5,
+  "margin": {"rule": "scale"},
+  "base_points": 40,
+  "goals": [],
+  "events": [],
+  "tags": {},
+  "notes": ""
+}
+```
+
+| Field | What it means |
+| --- | --- |
+| `status` | `great`, `becoming`, `no-price` (watched, no buy price yet) or `out` |
+| `model` | `free-cash-flow` for nearly all. `insurer`, `broker` and `heavy-investor` need extra inputs, see [METHOD.md](METHOD.md) |
+| `review.start` | Free cash flow a share in a normal year, the figure the worth starts from |
+| `review.net` | Cash minus debt, a share. Negative when it owes more |
+| `review.adjustments` | Every step between the reported last twelve months and `start`. In millions of the report currency, minus lowers the start. `one-off` needs `quarter_end`: it drops out by itself when that quarter leaves the last twelve months. `every-year` stays until a reader changes it |
+| `cases` | `g1` growth a year in years 1 to 5, `g2` in years 6 to 10, `forever` after that, `lost` the share of free cash flow lost in the first three years |
+| `market_multiple` | Price over free cash flow a share that was cheaper than three quarters of the last ten years. `null` when it can't be measured |
+| `margin.rule` | `scale` (from scale.json), `none`, or `fixed` with a `value` |
+| `base_points` | Confidence before any goal is met, 0 to 100. Only for `scale` |
+| `events` | Known dates: `{"date": "2027-01-07", "kind": "dividend", "amount": 10.25, "note": "the price is for after this"}`, or `"kind": "split"` with `"ratio": 2` |
+| `tags` | Only when the company uses unusual names in its figures: `{"capex": ["us-gaap:PaymentsToAcquireProductiveAssets"]}` |
+
+The code works out worth itself: ten years of free cash flow at 9% a year, or the market multiple, whichever is lower; then the margin; then never more than the price at which the low case still earns the 10-year Treasury yield. If you already have a price, put it under `published`: `{"buy": 85, "date": "2026-12-28"}`. The program refuses the file when its own sums say something else, so a price and its reasons can't come apart.
+
+## Goals
+
+```json
+{
+  "id": "gross-margin-60",
+  "say": "Keep 60 cents of each sales dollar after making the product, for four quarters in a row",
+  "kind": "number",
+  "metric": "gross_margin",
+  "over": "quarter",
+  "op": ">=", "value": 0.60, "times": 4,
+  "by": "2028-12-31",
+  "must": true,
+  "points": 20,
+  "lost_when": {"op": "<", "value": 0.57, "times": 2},
+  "now": {"value": 0.583, "period_end": "2026-09-30", "accession": "0001234567-26-000123"},
+  "source_of_line": "Why 60% and not 58%: the test on past companies"
+}
+```
+
+- `kind`: `number` when the code can check it from the reported figures. `read` when it stands only in the text (customers kept, market share). Then leave `metric` out and give `question`, one that has a number or yes/no as answer, and `where` (which report and section says it). A reader answers it with a quote, and the code checks the quote is really in the filing.
+- `over`: `quarter`, `ttm` (last twelve months) or `year`. For anything seasonal use `ttm`.
+- `times`: how many reports in a row. For `ttm` that is one per quarterly report.
+- `by`: a deadline, or null. Passed without being met counts as missed, and you are told.
+- `must`: the company can't move up without it.
+- `points`: what meeting it adds to the confidence.
+- `lost_when`: when a goal once met is lost again. Leave a gap to `value`, so it doesn't flip each quarter.
+
+Metrics the code computes, from filings only:
+
+| metric | meaning |
+| --- | --- |
+| `sales_growth` | against the same period a year before |
+| `sales_growth_3y` | a year, over three years, last twelve months |
+| `gross_margin`, `operating_margin` | share of sales |
+| `fcf_margin` | free cash flow over sales |
+| `fcf_per_share`, `fcf_per_share_growth` | in the report currency; growth against a year before |
+| `return_on_capital` | operating profit after tax over (own funds + debt - cash) |
+| `return_on_new_money_3y` | rise in operating profit after tax over the money put in, three years |
+| `share_count_growth` | diluted shares against a year before, splits taken out |
+| `share_pay_to_sales`, `equipment_to_sales`, `research_to_sales` | |
+| `net_debt_to_fcf` | negative when it has more cash than debt |
+| `tag:us-gaap:SomeName` | any single reported figure, when nothing above fits |
+
+## scale.json
+
+```json
+{
+  "format": 1,
+  "margin_by_points": [[0, 0.60], [40, 0.45], [60, 0.30], [80, 0.15], [100, 0.0]],
+  "move_up":   {"points": 80, "all_must": true, "reports_in_a_row": 2},
+  "move_down": {"points": 65, "or_must_lost": true, "reports_in_a_row": 2}
+}
+```
+
+The numbers above are only an example. Between two rows the margin is read off the straight line. Confidence is `base_points` plus the points of the goals met now, at most 100. `move_down` must sit below `move_up`, so a company doesn't jump back and forth.
+
+What happens: every new report updates the figures, then the goals, then the points, then the margin and the buy price. When `move_up` holds, the status becomes `great` by itself, you get one message, and the margin keeps following the points. When `move_down` holds it goes back, with a message.
+
+A smaller margin counts only once the report behind it has been read; a bigger one counts at once.
+
+A goal met on figures that are still held as doubtful counts only after a reader has confirmed them.
