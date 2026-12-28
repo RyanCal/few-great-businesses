@@ -23,6 +23,7 @@ KNOWN = {
     "case": "g1 g2 forever lost earns fades short life long return_after growth_spending stakes why",
     "step": "name millions kind quarter_end by_quarter source quote note",
     "event": "date kind amount ratio note",
+    "scale": "format margin_by_points move_up move_down move_on goals no_price_below no_price_if_failed notes",
     "goal": "id say kind metric over op value times by must points lost_when question where now source_of_line a_share note",
     "lost_when": "op value times",
     "insurer": "cost_ratio growth growth_last tax", "broker": "growth_last per_point rate_assumed required_capital",
@@ -106,6 +107,12 @@ def scale_file(s):
     if s.get("move_on", "report") not in ("report", "year"):
         out.append("scale: `move_on` has to be report or year")
     out += goals(s.get("goals", []), "scale")
+    out += [f"scale: I don't know the field `{k}`" for k in s if k not in KNOWN["scale"]]
+    if s.get("no_price_below") is not None and not (num(s["no_price_below"]) and 0 <= s["no_price_below"] <= 100):
+        out.append("scale: `no_price_below` has to be points, 0 to 100")
+    must = s.get("no_price_if_failed", [])
+    if not (isinstance(must, list) and all(isinstance(x, str) for x in must)):
+        out.append("scale: `no_price_if_failed` has to be a list of goal ids")
     if out:
         raise Mistake("; ".join(out))
 

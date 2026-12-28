@@ -275,5 +275,50 @@ class Third(Case):
         self.assertEqual([r["state"] for r in w.store.all("SELECT state FROM job")], ["owner", "owner"])
 
 
+class NoPrice(Case):
+    """The scale can say: below so much confidence, or without this goal, there is no buy price."""
+    DEBT = {"id": "margin", "say": "Keeps 50 cents of each sales dollar", "kind": "number", "metric": "gross_margin", "over": "quarter", "op": ">=", "value": .5}
+
+    def play(self, scale, **kw):
+        w = self.world(growth=.02)
+        for d in (date(2026, 12, 31), date(2027, 3, 31)):
+            w.q[d]["cost"] = w.q[d]["sales"] * .6
+        self.add(w, scale, status="becoming", margin={"rule": "scale"}, **kw)
+        seen = [w.store.buy("EXMP")["new"]]
+        for day in ("2027-02-25", "2027-08-20"):
+            w.go(day)
+            self.look(w, scale)
+            seen.append(w.store.buy("EXMP")["new"])
+            reader.read_waiting(w.store, w.cfg, w, scale, 5, ask=yes())
+            seen.append(w.store.buy("EXMP")["new"])
+        self.assertEqual([r["state"] for r in w.store.all("SELECT state FROM job")], ["done"] * 3)
+        self.assertIsNone(w.store.held("EXMP"))
+        return w, seen
+
+    def test_failed_goal_takes_the_price_away_and_brings_it_back(self):
+        w, (first, bad, read, unread, back) = self.play({**SCALE, "no_price_if_failed": ["margin"]}, base_points=60, goals=[self.DEBT])
+        self.assertGreater(first, 100)
+        self.assertEqual((bad, read, unread), (None, None, None))       # away at once, back only when somebody has read the report
+        self.assertGreater(back, 100)
+        said = "\n".join(self.texts(w))
+        self.assertIn("It gets no buy price now: it fails a goal it can't do without: Keeps 50 cents", said)
+        self.assertIn(f"none → ${back:.0f}", said)
+
+    def test_too_little_confidence(self):
+        w, (first, bad, read, unread, back) = self.play({**SCALE, "no_price_below": 60}, base_points=40, goals=[{**self.DEBT, "points": 30}])
+        self.assertGreater(first, 100)
+        self.assertEqual((bad, read), (None, None))
+        self.assertGreater(back, 100)
+
+    def test_company_that_starts_without_a_price(self):
+        w = self.world()
+        self.add(w, {**SCALE, "no_price_below": 60}, status="becoming", margin={"rule": "scale"}, base_points=40, published={"buy": None})
+        self.assertIsNone(w.store.buy("EXMP")["new"])
+        w.go("2026-11-24")
+        w.closes["EXMP"] = {"2026-11-24": 5}
+        watch.look_at_prices(w.store, w.cfg, w.source())
+        self.assertEqual(self.texts(w), [])
+
+
 if __name__ == "__main__":
     unittest.main()

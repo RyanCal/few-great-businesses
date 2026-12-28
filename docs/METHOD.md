@@ -19,7 +19,7 @@ Whatever part of the step has no name is carried along with sales, and a reader 
 Two ways, and the **lower** one counts.
 
 1. **Free cash flow.** Ten years of it, growing at the middle case, then slow growth for good, in today's money at the yearly return you ask for (9% unless you change it). Cash is added and debt taken off.
-2. **What the market usually pays.** The multiple that was cheaper than three quarters of the last ten years, times today's free cash flow a share. Leave it out when there's no fair history.
+2. **What the market usually pays.** The multiple that was cheaper than three quarters of the last ten years, times today's free cash flow a share. Spare cash is not added: what the market paid for the whole share already held it. Leave it out when there's no fair history.
 
 ## Margin and floor
 

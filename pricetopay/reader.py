@@ -370,7 +370,7 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
         else:
             after_tax = 1 - c["insurer"]["tax"] if c["model"] == "insurer" else 1.0
             x["start"] = x0["start"] + added * after_tax / (m["shares"] / 1e6) * rate
-        p = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin)
+        p = watch.strike(store, c, scale, models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin))
         # a goal may move the margin; whether the step is too big is judged without that
         was = (json.loads(last["body"]).get("margin") or 0) if last and last["body"] else margin
         like = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=was)

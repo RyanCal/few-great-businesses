@@ -206,11 +206,11 @@ def inputs(company, base, m, base_rates, rates, confirmed=False):
         p = company["insurer"]
         last = p.get("growth_last", p["growth"])
         whole = start + p["growth"] * x1["own"]
-        out.update(last_share=(whole - last * x1["own"]) / start, market_base=x1["own"], market_adds_cash=False)
+        out.update(last_share=(whole - last * x1["own"]) / start, market_base=x1["own"])
     if model == "broker":
         p = company["broker"]
         out.update(last_share=1 - p["growth_last"] * p["required_capital"] / start,
-                   market_base=x1["earned"], market_adds_cash=False)
+                   market_base=x1["earned"])
     return out
 
 

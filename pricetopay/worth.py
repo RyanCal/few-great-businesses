@@ -93,6 +93,7 @@ class Price:
     worth: float                 # the lower of the two routes
     margin: float
     set_by: str                  # "cash route", "market route" or "low case"
+    no: str = ""                 # why there is no buy price, although the sums give one
     returns: dict = field(default_factory=dict)
 
 
@@ -106,15 +107,15 @@ def price(inputs, cases, *, rate, floor, margin=0.0, multiple=None, step=5, mode
     if model == "heavy-investor":
         def value(case, r):
             return heavy_value(inputs, cases[case], r)
-        stake = (inputs["net"] + cases["middle"].get("stakes", 0)) / inputs["shares"]
-        market = multiple * inputs["market_base"] + stake if multiple else None
+        market = multiple * inputs["market_base"] if multiple else None
     else:
+        # the multiple is what the market paid for the whole share, spare cash and debt included: nothing is added to it
         s, n, k = inputs["start"], inputs["net"], inputs.get("last_share", 1.0)
 
         def value(case, r):
             return present_value(s, cases[case], r, k) + n
         base = inputs.get("market_base", s)
-        market = multiple * base + (max(n, 0) if inputs.get("market_adds_cash", True) else 0) if multiple else None
+        market = multiple * base if multiple else None
     cash = value("middle", rate)
     worth = cash if market is None else min(cash, market)
     # a Treasury yield at or below the growth that never ends puts no limit on the price

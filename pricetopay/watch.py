@@ -98,7 +98,7 @@ def add_company(store, cfg, net, c, scale=None, back=False):
         rates_ = _rates(store, c, base, review=True)
         x = models.inputs(c, base, base, rates_, rates_)
         margin = models.margin_of(c, scale, goals.points(store, c))
-        p = models.price_of(c, x, rate=cfg["yearly_return"], floor=r.get("floor") or _floor(store), margin=margin)
+        p = strike(store, c, scale, models.price_of(c, x, rate=cfg["yearly_return"], floor=r.get("floor") or _floor(store), margin=margin))
         buy = None if c["status"] in ("no-price", "out") else p.buy
         pub = (c.get("published") or {}).get("buy")
         if pub is not None and buy != pub:
@@ -122,7 +122,7 @@ def _body(c, x, p, m, margin, floor=None):
     return {"inputs": {k: v for k, v in x.items() if isinstance(v, (int, float))}, "steps": x.get("lines"),
             "net_steps": x.get("net_lines"), "worth": p.worth, "cash_route": p.cash_route,
             "market_route": p.market_route, "low_limit": p.low_limit if p.low_limit < 1e9 else None, "margin": margin, "set_by": p.set_by,
-            "returns": p.returns, "period_end": m["period_end"], "floor": floor, **({"fx": x["fx"]} if x.get("fx") else {})}
+            "returns": p.returns, "period_end": m["period_end"], "floor": floor, **({"no": p.no} if p.no else {}), **({"fx": x["fx"]} if x.get("fx") else {})}
 
 
 # -- reports in ------------------------------------------------------------------------------------------
@@ -273,8 +273,19 @@ def work_out(store, cfg, c, accession, scale=None, confirmed=False, floor=None):
     if not confirmed and (c.get("margin") or {}).get("rule") == "scale":
         last = store.buy(c["ticker"])          # a smaller margin has to wait until the report is read, a bigger one doesn't
         margin = max(margin, json.loads(last["body"])["margin"] if last and last["body"] else 0)
-    p = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin)
+    p = strike(store, c, scale, models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin), confirmed)
     return x, p, m, base, margin
+
+
+def strike(store, c, scale, p, confirmed=True):
+    """Take the buy price away where the scale gives none. Back it comes only once the report has been read."""
+    p.no = goals.no_price(store, c, scale)
+    if not p.no and not confirmed:
+        last = store.buy(c["ticker"])
+        p.no = (json.loads(last["body"]).get("no") or "") if last and last["body"] else ""
+    if p.no:
+        p.buy = None
+    return p
 
 
 def _floor_in_use(store, c):
@@ -301,7 +312,7 @@ def doubts(cfg, c, m, base, x, p, last):
             like = p.buy * (1 - was["margin"]) / (1 - p.margin)        # a goal may move the margin; that is no doubt
         if abs(like / last["new"] - 1) > lim["price"]:
             out.append(f"the buy price would move {p.buy / last['new'] - 1:+.0%}")
-    if last and last["new"] and not p.buy:
+    if last and last["new"] and not p.buy and not p.no:
         out.append("the sums give no price above zero")
     if m is base:
         return out
@@ -641,15 +652,16 @@ def _split(store, t, day, ratio):
                 if "shares" in body["inputs"]:
                     body["inputs"]["shares"] *= ratio
             return body
-        if last and last["new"]:
-            new = round(last["new"] / ratio, 2)
-            store.add_price(t, new, (last["raw"] or last["new"]) / ratio, last["state"], "split", accession=last["accession"],
+        if last:
+            new = last["new"] and round(last["new"] / ratio, 2)
+            store.add_price(t, new, last["raw"] and last["raw"] / ratio, last["state"], "split", accession=last["accession"],
                             moved=[{"input": "shares", "say": "share split", "old": 1, "new": ratio}], body=cut(last))
             if held:             # what was held stays held
                 store.add_price(t, held["new"] and round(held["new"] / ratio, 2), held["raw"] and held["raw"] / ratio, "held", "split",
                                 accession=held["accession"], body=cut(held), note=held["note"])
-            store.say(f"split:{t}:{day}", f"{c['name']} split its shares, {ratio:g} for 1. Your buy price is now {money(new)}, "
-                                          f"the same as {money(last['new'])} before.")
+            if new:
+                store.say(f"split:{t}:{day}", f"{c['name']} split its shares, {ratio:g} for 1. Your buy price is now {money(new)}, "
+                                              f"the same as {money(last['new'])} before.")
 
 
 # -- interest rates ---------------------------------------------------------------------------------------------------------------

@@ -54,7 +54,7 @@ Money per share is in the price's currency. Shares of one are fractions (0.10 is
 | `review.net` | Cash minus debt, a share. Negative when it owes more |
 | `review.adjustments` | Every step between the reported last twelve months and `start`. In millions of the report currency, after tax (before tax for an `insurer`), minus lowers the start. `one-off` needs `quarter_end`: it drops out by itself when that quarter leaves the last twelve months. `every-year` stays until a reader changes it |
 | `cases` | `g1` growth a year in years 1 to 5, `g2` in years 6 to 10, `forever` after that, `lost` the share of free cash flow lost in the first three years |
-| `market_multiple` | Price over free cash flow a share that was cheaper than three quarters of the last ten years. `null` when it can't be measured |
+| `market_multiple` | Share price over free cash flow a share, as the market had it, spare cash and debt included (nothing is added to it), that was cheaper than three quarters of the last ten years. `null` when it can't be measured |
 | `margin.rule` | `scale` (from scale.json), `none`, or `fixed` with a `value` |
 | `base_points` | Confidence before any goal is met, 0 to 100. Only for `scale` |
 | `events` | Known dates: `{"date": "2027-01-07", "kind": "dividend", "amount": 10.25, "note": "the price is for after this"}`, or `"kind": "split"` with `"ratio": 2`. A split counts once the share price shows it, so an announced date may be a few days off. Splits your price source knows of need no entry |
@@ -125,6 +125,7 @@ Metrics the code computes, from filings only:
 }
 ```
 
+- `no_price_below` (points) and `no_price_if_failed` (a list of goal ids) are for companies that shouldn't get a buy price at all, for example `"no_price_below": 40, "no_price_if_failed": ["test-8"]`. The price goes at once, and comes back once a report that brings the confidence back has been read. A goal that can't be told is no failure.
 - `goals` here are shared: every company whose margin rule is `scale` has them, before its own. A company's own goal with the same `id` replaces the shared one. Change the points here and they change for all.
 - `move_on`: `"year"` means only a yearly report moves a company up or down. Without it every report counts.
 - From nine months into a business year the nine tests are also read with the running year in it. That early reading shows in `status`, marked as early, and moves nothing.

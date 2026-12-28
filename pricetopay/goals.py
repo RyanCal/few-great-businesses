@@ -361,6 +361,23 @@ def points(store, c, scale=None):
     return min(100, c.get("base_points", 0) + sum(g.get("points", 0) for g in goals_of(store, c) if g["id"] in met))
 
 
+def no_price(store, c, scale):
+    """Why the scale gives this company no buy price at all, or nothing: too little confidence, or a goal it can't do without
+    fails. What can't be told is no failure."""
+    if (c.get("margin") or {}).get("rule") != "scale" or not scale:
+        return ""
+    pts, least = points(store, c), scale.get("no_price_below")
+    if least is not None and pts < least:
+        return f"its confidence is {pts} of 100, and below {least} it gets no buy price"
+    for g in goals_of(store, c):
+        if g["id"] in scale.get("no_price_if_failed", []):
+            r = store.one("SELECT g.ok FROM goal g LEFT JOIN filing f USING(accession) WHERE g.ticker=? AND g.id=? AND g.ok IS NOT NULL "
+                          "ORDER BY g.period_end DESC, f.accepted DESC LIMIT 1", c["ticker"], g["id"])
+            if r and not r["ok"]:
+                return f"it fails a goal it can't do without: {g['say']}"
+    return ""
+
+
 def settle(store, cfg, ticker, scale, to):
     """After a report: new goal states, then the status, then the margin and the price that follow.
 
@@ -466,11 +483,13 @@ def _price_after(store, cfg, c, scale):
     was = json.loads(last["body"])["margin"]
     pts = points(store, c)
     aim = margin_of(c, scale, pts)
-    if abs(aim - was) < 0.0005:
+    no, had = no_price(store, c, scale), json.loads(last["body"]).get("no") or ""
+    if abs(aim - was) < 0.0005 and bool(no) == bool(had):
         return []
-    words = f"Its confidence is now {pts} of 100, which asks for a safety margin of {aim:.0%} instead of {was:.0%}."
-    if aim < was and (held or last["state"] != "confirmed"):
-        return [words + " The smaller margin counts once the report has been read."]
+    words = (f"It gets no buy price now: {no}." if no and not had else f"It gets a buy price again: its confidence is {pts} of 100." if had and not no else
+             f"Its confidence is now {pts} of 100, which asks for a safety margin of {aim:.0%} instead of {was:.0%}.")
+    if (had and not no or aim < was and bool(no) == bool(had)) and (held or last["state"] != "confirmed"):
+        return [words + (" The smaller margin" if aim < was and bool(no) == bool(had) else " That") + " counts once the report has been read."]
     acc, floor = last["accession"], watch._floor_in_use(store, c)
     x, p, m, base, margin = watch.work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor)
     store.add_price(t, p.buy, p.raw, last["state"], "goal", accession=acc, body=watch._body(c, x, p, m, margin, floor),
