@@ -92,6 +92,8 @@ def add_company(store, cfg, net, c, scale=None, back=False):
                   "substr(key,6) IN (SELECT accession FROM filing WHERE ticker=? AND accepted<=(SELECT accepted FROM filing WHERE accession=?))",
                   store.stamp, t, t, want)
         store.save_company(c)
+        for k in ("prices", "reports"):         # its clocks start now, or the health check calls a new company silent
+            store.run("INSERT OR IGNORE INTO step(name,last_try,last_ok,note) VALUES(?,?,?,'taken in')", f"{k} {t}", store.stamp, store.stamp)
         base = _base(store, c)
         if goals.goals_of(store, c):
             goals.look_back(store, c, want)

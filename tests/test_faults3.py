@@ -320,6 +320,18 @@ class NoPrice(Case):
         self.assertEqual(self.texts(w), [])
 
 
+class NewInTheWatch(Case):
+    def test_company_just_taken_in_is_not_called_silent(self):
+        from pricetopay import cli
+        w = self.world()
+        self.add(w)
+        w.store.tried("rates", True)
+        self.assertEqual(cli.health(w.cfg, w.store), [])
+        w.at += timedelta(days=6)
+        self.assertIn("share prices", " ".join(cli.health(w.cfg, w.store)))
+        self.assertIn("new reports", " ".join(cli.health(w.cfg, w.store)))
+
+
 class DebtTwice(unittest.TestCase):
     def test_net_debt_without_a_word_on_interest_gets_a_hint(self):
         from pricetopay.checks import debt_twice
