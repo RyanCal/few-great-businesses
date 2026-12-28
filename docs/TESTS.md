@@ -13,6 +13,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 | Every figure used, held against the statements as the SEC draws them | **not run yet** |
 | AI switched off for 30 days, 60 different ways | no report, job or message lost; one message to the owner after five days |
 | The program killed after every single write to its database | ends in the same state every time |
+| Four real companies played through 2026 in a process of its own, killed (`kill -9`) at 41 random moments | the same prices, reports, goals and messages as without a kill, each message once |
 | The whole chain on real new reports with a real AI reading them | **not run yet** |
 | Three reviewers who had not written it, one after the other, told to break it | 59 faults found (22, then 14, then 23 in odder corners), all fixed, nearly all with a test of their own |
 
