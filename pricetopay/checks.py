@@ -188,6 +188,12 @@ def company_file(c, scale=None, today=None):
         raise Refused(f"{t}: " + "; ".join(out))
 
 
+def can_ask(c):
+    if not c["contact"]:
+        raise Mistake(f"{c['file']}: put your own mail address in `contact`. The SEC wants to know who runs a program that reads its reports, and turns "
+                      "away those that don't say. It goes to the SEC and nowhere else")
+
+
 def settings(c):
     """c is the finished config."""
     from zoneinfo import ZoneInfo
@@ -196,6 +202,8 @@ def settings(c):
         ZoneInfo(c["timezone"])
     except Exception:
         out.append(f"timezone {c['timezone']!r} is not known; write it like Europe/Berlin")
+    if c["contact"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", str(c["contact"])):
+        out.append("contact has to be a mail address, or the path of a file that holds one")
     q = c["quiet"]
     if not (isinstance(q, list) and len(q) == 2 and all(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(x)) for x in q)):
         out.append('quiet has to be two times, like ["21:30", "08:00"]')

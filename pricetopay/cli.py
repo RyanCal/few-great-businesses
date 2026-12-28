@@ -403,6 +403,8 @@ def main(argv=None):
         ap.error(f"no settings at {a.config}: copy examples/config.toml, or try `demo`, which needs none")
     try:
         cfg = config.load(a.config)
+        if a.cmd in ("run", "read", "add"):
+            checks.can_ask(cfg)
         return a.fn(cfg, Store(cfg["data"] / "watch.db"), a)
     except (checks.Mistake, watch.Refused, Unclear, Offline, tomllib.TOMLDecodeError, json.JSONDecodeError, FileNotFoundError) as e:
         print(f"{type(e).__name__}: {e}", file=sys.stderr)

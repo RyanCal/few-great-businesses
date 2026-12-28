@@ -6,7 +6,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 
 | Test | Result |
 |---|---|
-| `python3 -m unittest`: 136 tests with invented companies, no network | all pass |
+| `python3 -m unittest`: 137 tests with invented companies, no network | all pass |
 | `python3 -m pricetopay demo`: two years of one invented company | runs through |
 | 26 real companies, their reports since 2018, one after the other as if they had just come out | 769 of 769 taken as the right report, in the right order |
 | The same 26 companies, prices worked out by hand and by a second program beforehand | all 26 come out the same |

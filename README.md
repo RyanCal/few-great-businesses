@@ -35,7 +35,7 @@ The method is in [docs/METHOD.md](docs/METHOD.md), the test results with everyth
 
 ## Set it up
 
-1. Copy `examples/config.toml` to a private folder of your own and fill it in. Put an address you read in `contact`. The SEC asks automated programs to say who runs them, and turned us away on the first day for not doing so. The address goes to the SEC and nowhere else.
+1. Copy `examples/config.toml` to a private folder of your own and fill it in. Put your own mail address in `contact`; nothing runs without it. The SEC asks automated programs to say who runs them, and turned us away on the first day for not doing so. The address goes to the SEC and nowhere else.
 2. Get share prices: a free [Alpaca](https://alpaca.markets) account (you agree to its terms yourself), its two keys in a file only you can read, and the path of that file in the config. Or fill a CSV by hand.
 3. Write a file for each company you know well. [docs/FORMAT.md](docs/FORMAT.md) explains it, `examples/companies/` has invented ones. This is the real work: deciding what a normal year looks like and how things could go wrong.
 4. `python3 -m pricetopay --config my/config.toml add my/companies`

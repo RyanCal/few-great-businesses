@@ -1,7 +1,11 @@
+import contextlib
 import io
+import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
 
+from pricetopay import checks, cli, config
 from pricetopay.net import Gone, Net, Offline
 
 
@@ -52,6 +56,19 @@ class TestNet(unittest.TestCase):
         self.assertIn("me@example.com", n.agent_for("www.sec.gov"))
         for host in ("data.alpaca.markets", "home.treasury.gov", "notsec.gov", "sec.gov.example.com"):
             self.assertNotIn("me@example.com", n.agent_for(host))
+
+    def test_nothing_is_asked_without_a_contact(self):
+        with tempfile.TemporaryDirectory() as d:
+            f, a = Path(d) / "config.toml", Path(d) / "contact"
+            for text, ok in (("", False), ('contact = "somebody"', False), (f'contact = "{a}"', False)):
+                f.write_text(text)
+                with contextlib.redirect_stderr(io.StringIO()) as e:
+                    self.assertEqual(cli.main(["--config", str(f), "run"]), 2, text)
+                self.assertIn("contact", e.getvalue())
+            a.write_text("me@example.com\n")
+            f.write_text(f'contact = "{a}"')
+            self.assertEqual(config.load(f)["contact"], "me@example.com")
+            checks.can_ask(config.load(f))
 
 
 if __name__ == "__main__":

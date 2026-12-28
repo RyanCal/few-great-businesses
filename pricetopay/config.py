@@ -9,7 +9,7 @@ DEFAULT = {
     "data": "data",
     "timezone": "Europe/Berlin",
     "quiet": ["21:30", "08:00"],
-    "contact": "",          # the SEC asks automated clients to say who runs them, and turns away those that don't
+    "contact": "",          # the address the SEC can reach you at, or the path of a file that holds it
     "yearly_return": 0.09,
     "prices": {"source": "alpaca", "env": "", "file": ""},
     "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
@@ -46,6 +46,11 @@ def load(path):
     if c["prices"].get("file"):
         f = Path(os.path.expanduser(c["prices"]["file"]))
         c["prices"]["file"] = str(f if f.is_absolute() else path.parent / f)
+    if str(c["contact"]).startswith(("~", "/")):       # an address you'd rather not keep in this file
+        f = Path(os.path.expanduser(c["contact"]))
+        if not f.exists():
+            raise checks.Mistake(f"{path}: contact names the file {c['contact']}, and it isn't there")
+        c["contact"] = f.read_text().strip()
     c["data"].mkdir(parents=True, exist_ok=True)
     c["file"] = path
     checks.settings(c)
