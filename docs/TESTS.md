@@ -22,7 +22,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 
 ## The replay
 
-26 companies (ordinary ones, two insurers, a broker, a foreign one that reports in euros, three that invest far more than they need to keep going). For each, the watch was put back to the first report it could read, then given every later report at the minute it came out, one run after each, with somebody saying yes to each.
+26 companies (ordinary ones, three insurers, a broker, a foreign one that reports in euros, three that invest far more than they need to keep going). For each, the watch was put back to the first report it could read, then given every later report at the minute it came out, one run after each, with somebody saying yes to each.
 
 - **769** reports arrived. Every one was taken once, as what it was, for the right period.
 - **546** changed the price at once, marked provisional.
