@@ -62,8 +62,13 @@ def measure(book: Book, company):
         optional("profit", lambda: book.twelve("before_tax"))
         return out
     if model == "broker":
-        eps = take("earnings_a_share", book.twelve("earnings_a_share"))
-        out["earnings_a_share"] = eps / k
+        eps = book.twelve("earnings_a_share")
+        take("earnings_a_share", eps)
+        # a split between two of the reports: each part counts in today's shares
+        ks = {r.id: split_factor(company, r.filing.filed) for r in book.reports}
+        out["earnings_a_share"] = sum(s * v / ks[acc] for s, _, _, _, v, acc in eps.parts)
+        if len({ks[p[5]] for p in eps.parts}) > 1:
+            out["restated"].pop("earnings_a_share", None)
         optional("sales", lambda: book.twelve("sales"))
         optional("profit", lambda: book.twelve("before_tax"))
         return out
