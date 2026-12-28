@@ -1,0 +1,70 @@
+"""Polite downloads: one place that sets the client name, the speed limit and the retries."""
+import gzip
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+
+
+class Gone(Exception):
+    """The address answered 404: the thing is not there."""
+
+
+class Offline(Exception):
+    """Every try failed. The caller keeps its work and tries again later."""
+
+
+class Net:
+    def __init__(self, user_agent, per_second=6, tries=4, timeout=40, sleep=time.sleep, opener=None):
+        self.user_agent = user_agent
+        self.gap = 1.0 / per_second
+        self.tries = tries
+        self.timeout = timeout
+        self._sleep = sleep
+        self._open = opener or urllib.request.urlopen
+        self._lock = threading.Lock()
+        self._last = {}
+
+    def _wait(self, host):
+        with self._lock:
+            now = time.monotonic()
+            at = max(now, self._last.get(host, 0) + self.gap)
+            self._last[host] = at
+        if at > now:
+            self._sleep(at - now)
+
+    def get(self, url, headers=None, max_bytes=80_000_000):
+        host = url.split("/")[2]
+        why = ""
+        for n in range(self.tries):
+            self._wait(host)
+            req = urllib.request.Request(
+                url, headers={"User-Agent": self.user_agent, "Accept-Encoding": "gzip", **(headers or {})})
+            try:
+                with self._open(req, timeout=self.timeout) as r:
+                    body = r.read(max_bytes + 1)
+                    if len(body) > max_bytes:
+                        raise Offline(f"{host}: answer larger than {max_bytes} bytes")
+                    if r.headers.get("Content-Encoding") == "gzip":
+                        body = gzip.decompress(body)
+                    return body
+            except urllib.error.HTTPError as e:
+                if e.code in (404, 410):
+                    raise Gone(url) from None
+                why = f"HTTP {e.code}"
+                if e.code in (400, 401, 405):
+                    break
+            except Offline:
+                raise
+            except Exception as e:  # name lookup, timeouts, broken answers: all worth another try
+                why = type(e).__name__
+            self._sleep(2 * (n + 1) ** 2)
+        raise Offline(f"{host}: {why}")
+
+    def json(self, url, headers=None):
+        body = self.get(url, headers)
+        try:
+            return json.loads(body)
+        except ValueError:
+            raise Offline(f"{url.split('/')[2]}: answer is not JSON") from None
