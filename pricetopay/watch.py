@@ -12,6 +12,7 @@ from .worth import round_to
 
 D = date.fromisoformat
 KEEP = 8                    # reports a company needs for its sums: this year, last year and the parts between
+YEARS = 8                   # yearly reports for the nine tests: six business years, seen from each of the last three
 FLOOR_STEP = 0.0025         # the Treasury yield counts again once it has moved a quarter point
 FX_STEP = 0.03
 
@@ -49,18 +50,21 @@ def add_company(store, cfg, net, c, scale=None, back=False):
                           f"({c['review']['filing']['period_end']}). Start from data/export/companies/{t}.json, or say --back")
         known = {s["date"] for s in c["splits"]}
         c["splits"] += [s for s in old.get("splits", []) if s["date"] not in known]
+    if scale:
+        store.mark("scale", json.dumps(scale))
     fetch_reports(store, net, c, want)
-    base = _measure(store, c, want)
-    x = models.inputs(c, base, base, _rates(store, c, base, review=True), _rates(store, c, base, review=True))
-    points = goals.points(store, c)
-    margin = models.margin_of(c, scale, points)
-    p = models.price_of(c, x, rate=cfg["yearly_return"], floor=c["review"].get("floor", _floor(store)), margin=margin)
-    buy = None if c["status"] == "no-price" else p.buy
-    pub = (c.get("published") or {}).get("buy")
-    if pub is not None and not c["splits"] and buy != pub:
-        raise Refused(f"{t}: the file says {money(pub)}, its own inputs give {money(buy)}")
-    with store.whole():
+    with store.whole():         # refused means nothing of it stays
         store.save_company(c)
+        base = _measure(store, c, want)
+        if goals.goals_of(store, c):
+            goals.look_back(store, c, want)
+        x = models.inputs(c, base, base, _rates(store, c, base, review=True), _rates(store, c, base, review=True))
+        margin = models.margin_of(c, scale, goals.points(store, c))
+        p = models.price_of(c, x, rate=cfg["yearly_return"], floor=c["review"].get("floor") or _floor(store), margin=margin)
+        buy = None if c["status"] == "no-price" else p.buy
+        pub = (c.get("published") or {}).get("buy")
+        if pub is not None and not c["splits"] and buy != pub:
+            raise Refused(f"{t}: the file says {money(pub)}, its own inputs give {money(buy)}")
         last = store.buy(t)
         if last is None or old is None or old["review"] != c["review"] or last["new"] != buy:
             store.add_price(t, buy, p.raw, "confirmed", "review", accession=want, body=_body(c, x, p, base, margin),
@@ -103,7 +107,14 @@ def fetch_reports(store, net, c, want=None):
     for i, f in enumerate(L):
         old = want is None or i >= next((k for k, g in enumerate(L) if g.accession == want), 0)
         _save_filing(store, c["ticker"], f, "done" if old and i else "new")
-    for f in L[:KEEP]:
+    load = L[:KEEP]
+    if goals.needs_years(store, c):
+        since = (store.clock().date() - timedelta(days=366 * YEARS + 120)).isoformat()
+        yearly = sec.listing(net, c["cik"], [f for f in sec.ANNUAL if not f.endswith("/A")], since=since)[:YEARS]
+        for f in yearly:
+            _save_filing(store, c["ticker"], f, "done")
+        load += [f for f in yearly if f not in load]
+    for f in load:
         try:
             _load_facts(store, net, f)
         except LookupError:
@@ -111,21 +122,27 @@ def fetch_reports(store, net, c, want=None):
     return L
 
 
-def reports(store, ticker, upto=None):
+def reports(store, ticker, upto=None, years=False):
+    """The newest reports with their figures; with years=True also the yearly ones further back."""
     q = "SELECT * FROM filing WHERE ticker=? AND facts IS NOT NULL"
     a = [ticker]
     if upto:
         q += " AND accepted<=(SELECT accepted FROM filing WHERE accession=?)"
         a.append(upto)
     out = []
-    for r in store.all(q + " ORDER BY accepted DESC LIMIT 14", *a):
+    rows = store.all(q + " ORDER BY accepted DESC LIMIT 14", *a)
+    if years:
+        have = {r["accession"] for r in rows}
+        forms = ",".join(f"'{x}'" for x in sec.ANNUAL)
+        rows += [r for r in store.all(q + f" AND form IN ({forms}) ORDER BY accepted DESC LIMIT {YEARS}", *a) if r["accession"] not in have]
+    for r in rows:
         out.append(Report(sec.Filing(**json.loads(r["body"])), sec.unpack(gzip.decompress(r["facts"]).decode()),
                           json.loads(r["about"])))
     return out
 
 
-def book(store, c, upto=None):
-    return Book(reports(store, c["ticker"], upto), c.get("tags"))
+def book(store, c, upto=None, years=False):
+    return Book(reports(store, c["ticker"], upto, years), c.get("tags"))
 
 
 def _measure(store, c, accession):
@@ -235,15 +252,20 @@ def told(change):
     return [f"{x['say'][0].upper() + x['say'][1:]}: {show(x, x['old'])} → {show(x, x['new'])}." for x in change]
 
 
+def _newest_with_figures(store, c, upto):
+    try:
+        return book(store, c, upto).now.id
+    except Unclear:
+        return None
+
+
 def process_filing(store, cfg, row, scale=None):
     """One new report, from figures to price. Runs again from the start if anything stops it halfway."""
     c = store.company(row["ticker"])
     t, acc = c["ticker"], row["accession"]
     f = sec.Filing(**json.loads(row["body"]))
-    top = store.one("SELECT accession FROM filing WHERE ticker=? AND facts IS NOT NULL ORDER BY period_end DESC, "
-                    "accepted DESC LIMIT 1", t)
-    if top and top["accession"] != acc and f.form.endswith("/A"):
-        # a correction of an older report: someone has to look, the newest report still stands
+    if f.form.endswith("/A") and _newest_with_figures(store, c, acc) != acc:
+        # a correction of an older report, or one without figures: someone has to look, the newest report still stands
         with store.whole():
             _ask_reader(store, cfg, c, f, None, ["the company filed a correction of an older report"])
             store.run("UPDATE filing SET state='done', note='correction' WHERE accession=?", acc)
@@ -259,7 +281,7 @@ def process_filing(store, cfg, row, scale=None):
     with store.whole():
         if m is not None:
             store.run("INSERT OR REPLACE INTO measure VALUES(?,?,?,?,?)", acc, t, m["period_end"], json.dumps(m), store.stamp)
-            goals.check(store, c, book(store, c, acc), acc, doubtful=bool(why))
+            goals.check(store, c, book(store, c, acc, years=goals.needs_years(store, c)), acc, doubtful=bool(why))
         held = bool(why)
         body = _body(c, x, p, m, margin, floor) if p else None
         change = moved(x, p, last) if p else []
@@ -287,7 +309,7 @@ def _say_price(store, c, f, last, p, change, why):
 
 def _ask_reader(store, cfg, c, f, m, why, change=(), x=None, p=None):
     from .reader import job_for
-    store.add_job(f"read:{f.accession}", "read", c["ticker"], job_for(c, f, m, why, change, x, p))
+    store.add_job(f"read:{f.accession}", "read", c["ticker"], job_for(c, f, m, why, change, x, p, goals.goals_of(store, c)))
 
 
 def look_for_reports(store, cfg, net, scale=None):

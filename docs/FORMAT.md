@@ -102,6 +102,8 @@ Metrics the code computes, from filings only:
 | `share_count_growth` | diluted shares against a year before, splits taken out |
 | `share_pay_to_sales`, `equipment_to_sales`, `research_to_sales` | |
 | `net_debt_to_fcf` | negative when it has more cash than debt |
+| `proven_tests_met` | how many of the nine tests of a proven business hold, 0 to 9. Yearly reports only |
+| `proven_test_1` ... `proven_test_9` | one test, 1 or 0, in the order of the list in `pricetopay/proven.py`. Yearly reports only |
 | `tag:us-gaap:SomeName` | any single reported figure, when nothing above fits |
 
 ## scale.json
@@ -111,9 +113,22 @@ Metrics the code computes, from filings only:
   "format": 1,
   "margin_by_points": [[0, 0.60], [40, 0.45], [60, 0.30], [80, 0.15], [100, 0.0]],
   "move_up":   {"points": 80, "all_must": true, "reports_in_a_row": 2},
-  "move_down": {"points": 65, "or_must_lost": true, "reports_in_a_row": 2}
+  "move_down": {"points": 65, "or_must_lost": true, "reports_in_a_row": 2},
+  "move_on": "year",
+  "goals": [
+    {"id": "test-1", "say": "At most one year without free cash flow", "kind": "number", "metric": "proven_test_1",
+     "over": "year", "op": ">=", "value": 1, "points": 10},
+    {"id": "all-nine-twice", "say": "All nine tests, two yearly reports in a row", "kind": "number",
+     "metric": "proven_tests_met", "over": "year", "op": ">=", "value": 9, "times": 2, "points": 5}
+  ]
 }
 ```
+
+- `goals` here are shared: every company whose margin rule is `scale` has them, before its own. A company's own goal with the same `id` replaces the shared one. Change the points here and they change for all.
+- `move_on`: `"year"` means only a yearly report moves a company up or down. Without it every report counts.
+- From nine months into a business year the nine tests are also read with the running year in it. That early reading shows in `status`, marked as early, and moves nothing.
+- **A figure that is missing is never a failed test.** The goal then says "can't be checked in the newest report", a goal met before still counts, and the message says so.
+- When a company comes in, its goals are checked against its last reports, each as it was known on its day, so "two in a row" doesn't start from zero.
 
 The numbers above are only an example. Between two rows the margin is read off the straight line. Confidence is `base_points` plus the points of the goals met now, at most 100. `move_down` must sit below `move_up`, so a company doesn't jump back and forth.
 

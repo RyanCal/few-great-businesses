@@ -47,7 +47,7 @@ Answer with one JSON object and nothing else:
 """
 
 
-def job_for(c, f, m, why, change=(), x=None, p=None):
+def job_for(c, f, m, why, change=(), x=None, p=None, asked=()):
     """What the queue keeps: enough to do the work without this program."""
     r = c["review"]
     return {
@@ -59,7 +59,7 @@ def job_for(c, f, m, why, change=(), x=None, p=None):
         "sums": {k: v for k, v in (x or {}).items() if isinstance(v, (int, float))},
         "buy_price": p.buy if p else None, "doubts": list(why), "changed": list(change),
         "questions": [{"id": g["id"], "say": g["say"], "question": g.get("question"), "where": g.get("where")}
-                      for g in c.get("goals", []) if g["kind"] == "read"],
+                      for g in asked if g["kind"] == "read"],
         "rules": RULES,
     }
 
@@ -224,7 +224,7 @@ def apply(store, cfg, job, who, answer, dropped, scale=None):
             done = "unsure"
         else:
             said = []
-            if scale and c.get("goals"):
+            if scale and goals.goals_of(store, c):
                 # what the figures say about the goals counts now that somebody has read the report
                 store.run("UPDATE goal SET note=NULL WHERE accession=? AND note LIKE 'waits%'", acc)
                 said = goals.update(store, c, scale)

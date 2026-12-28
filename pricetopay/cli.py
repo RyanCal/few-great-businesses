@@ -106,6 +106,19 @@ def cmd_status(cfg, store, a):
         note = "a newer report waits: " + (h["note"] or "") if h else ""
         print(f"{t:6}{watch.money(buy):>9}  {(b['state'] if b else c['status']):12}"
               f"{watch.money(q['close']) if q else '':>9} {above:>6}  {m:12} {note[:90]}")
+    on_scale = [c for c in store.companies() if goals.goals_of(store, c)]
+    if on_scale:
+        print("\nGoals and confidence")
+    for c in on_scale:
+        st = {r["id"]: r for r in store.all("SELECT * FROM goal_state WHERE ticker=?", c["ticker"])}
+        G = goals.goals_of(store, c)
+        met = sum(1 for g in G if g["id"] in st and st[g["id"]]["state"] == "met")
+        early = store.mark(f"early:{c['ticker']}")
+        print(f"{c['ticker']:6}{c['status']:10}{goals.points(store, c):4} of 100, {met} of {len(G)} goals met" + (f"; {early}" if early else ""))
+        for g in G:
+            r = st.get(g["id"])
+            if not r or r["state"] != "met":
+                print(f"        {(r['state'] if r else 'open'):7}{g['say'][:90]}  ({r['note'] if r else 'not checked yet'})")
     jobs = store.all("SELECT * FROM job WHERE state!='done' ORDER BY created")
     print(f"\n{len(jobs)} reports wait to be read")
     for j in jobs:

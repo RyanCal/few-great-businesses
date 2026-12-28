@@ -2,6 +2,7 @@
 import json
 from datetime import date
 
+from . import sec
 from .figures import Book, Unclear
 
 OPS = {">=": lambda a, b: a >= b, ">": lambda a, b: a > b, "<=": lambda a, b: a <= b, "<": lambda a, b: a < b}
@@ -61,6 +62,59 @@ def _capital(b, back=0):
     return v["own_funds"] + v["debt_long"] + v["debt_short"] - v["cash"] - v["securities_short"] - v["securities_long"]
 
 
+def business_years(b, most=6):
+    """The last business years as the newest yearly report that shows each has them, oldest first."""
+    yearly = [r for r in b.reports if r.filing.annual]
+    ends = sorted({r.end for r in yearly}, reverse=True)[:most]
+    flows = {"sales": "sales", "operating_income": "operating_profit", "pretax_income": "before_tax", "interest": "interest", "tax": "tax",
+             "operating_cash": "operating_cash", "equipment": "equipment", "software": "software", "share_pay": "share_pay",
+             "depreciation": "wear", "deals": "deals"}
+    balances = {"equity": "own_funds", "long_debt": "debt_long", "short_debt": "debt_short", "cash": "cash",
+                "short_investments": "securities_short", "long_investments": "securities_long"}
+    needed = {"sales", "operating_cash", "equipment", "share_pay", "equity", "cash"}
+    out = []
+    for end in reversed(ends):
+        y = {"end": end}
+        for name, key in {**flows, **balances}.items():
+            got = None
+            for r in yearly:
+                got = b._get(r, key, end=end, **({"days": 365} if name in flows else {}))
+                if got:
+                    break
+            if got is None and name in needed:
+                raise Unclear(f"no {key.replace('_', ' ')} for the year to {end}")
+            y[name] = got[0] if got else None
+        out.append(y)
+    return out
+
+
+def _proven(b, early=False):
+    from .proven import nine_tests
+    years = business_years(b)
+    if early:           # nine months or more of a new year are in: the last twelve months stand for it
+        keys = {"operating_income": "operating_profit", "pretax_income": "before_tax", "depreciation": "wear"}
+        last = {n: b.twelve(keys.get(n, n)).value for n in ("sales", "tax", "operating_cash", "equipment", "software", "share_pay",
+                                                            "deals", "interest", *keys)}
+        for n, k in (("equity", "own_funds"), ("long_debt", "debt_long"), ("short_debt", "debt_short"), ("cash", "cash"),
+                     ("short_investments", "securities_short"), ("long_investments", "securities_long")):
+            last[n] = b.balance(k).value
+        years = years[-5:] + [last]
+    found = nine_tests(years)
+    if found is None:
+        raise Unclear(f"the nine tests need at least four full years, and the reports at hand give {len(years)}")
+    return found
+
+
+def early_reading(b):
+    """(tests met, of nine) with the running year in, or None. For showing only: it moves nothing."""
+    if b.now.filing.annual or b.so_far() < 250:
+        return None
+    try:
+        return _proven(b, early=True)["met"]
+    except (Unclear, ZeroDivisionError):
+        return None
+
+
 def value_of(b, metric, over="ttm", split=lambda filed: 1.0):
     """One metric from a Book. Raises Unclear when the reports don't give it."""
     def growth(fn):
@@ -78,6 +132,10 @@ def value_of(b, metric, over="ttm", split=lambda filed: 1.0):
             r = older[0]
         return b.shares(r).value * split(r.filing.filed)
 
+    if metric == "proven_tests_met":
+        return _proven(b)["met"]
+    if metric.startswith("proven_test_"):
+        return int(_proven(b)["tests"][int(metric[12:]) - 1][1])
     if metric.startswith("tag:"):
         tag = metric[4:]
         f = b.now.pick(tag)
@@ -128,13 +186,33 @@ def value_of(b, metric, over="ttm", split=lambda filed: 1.0):
 
 # -- checking ------------------------------------------------------------------------------------------
 
+def goals_of(store, c):
+    """The goals every company on the scale shares, from scale.json, and then its own."""
+    if (c.get("margin") or {}).get("rule") != "scale":
+        return c.get("goals", [])
+    own = c.get("goals", [])
+    shared = json.loads(store.mark("scale") or "{}").get("goals", [])
+    return [g for g in shared if g["id"] not in {x["id"] for x in own}] + own
+
+
+def _yearly(g):
+    return g.get("over") == "year" or str(g.get("metric", "")).startswith("proven_test")
+
+
+def needs_years(store, c):
+    return any(str(g.get("metric", "")).startswith("proven_test") for g in goals_of(store, c))
+
+
 def check(store, c, b, accession, doubtful=False):
     """Write down what this report says about every goal the code can check itself."""
     from .models import split_factor
-    for g in c.get("goals", []):
+    if needs_years(store, c):
+        n = early_reading(b)
+        store.mark(f"early:{c['ticker']}", "" if n is None else f"{n} of 9 proven tests, early, to {b.now.end}")
+    for g in goals_of(store, c):
         if g["kind"] != "number":
             continue
-        if g.get("over") == "year" and not b.now.filing.annual:
+        if _yearly(g) and not b.now.filing.annual:
             continue
         try:
             v = value_of(b, g["metric"], g.get("over", "ttm"), lambda filed: split_factor(c, filed))
@@ -160,6 +238,9 @@ def state_of(store, c, g):
     was = store.one("SELECT state FROM goal_state WHERE ticker=? AND id=?", c["ticker"], g["id"])
     was = was["state"] if was else "open"
     times = g.get("times", 1)
+    if was == "met" and rows and rows[0]["value"] is None and g["kind"] == "number":
+        return "met", f"can't be checked in the newest report ({rows[0]['note']}), still counts"
+    known = [r for r in rows if r["value"] is not None]
     if g["kind"] == "number":
         def ok(v):
             return OPS[g["op"]](v, g["value"])
@@ -175,7 +256,7 @@ def state_of(store, c, g):
     lost = g.get("lost_when")
     if was == "met":
         if lost and g["kind"] == "number":
-            if _run_of(rows, lambda v: OPS[lost["op"]](v, lost["value"])) >= lost.get("times", 1):
+            if _run_of(known, lambda v: OPS[lost["op"]](v, lost["value"])) >= lost.get("times", 1):
                 return "lost", "it fell back"
             return "met", "inside the gap, still counts"
         if lost and _run_of(rows, lambda v: v == 0) >= lost.get("times", 1):
@@ -183,13 +264,15 @@ def state_of(store, c, g):
         return ("met", "still counts") if not rows or lost else ("lost", "it fell back")
     if g.get("by") and store.clock().date().isoformat() > g["by"]:
         return "missed", f"not reached by {g['by']}"
+    if rows and rows[0]["value"] is None and g["kind"] == "number":
+        return ("lost" if was == "lost" else "open"), f"can't be checked in the newest report ({rows[0]['note']})"
     return ("lost" if was == "lost" else "open"), f"{n} in a row, {times} asked"
 
 
 def points(store, c, scale=None):
     """Confidence: the base points plus those of the goals met now, at most 100."""
     met = {r["id"] for r in store.all("SELECT id FROM goal_state WHERE ticker=? AND state='met'", c["ticker"])}
-    return min(100, c.get("base_points", 0) + sum(g.get("points", 0) for g in c.get("goals", []) if g["id"] in met))
+    return min(100, c.get("base_points", 0) + sum(g.get("points", 0) for g in goals_of(store, c) if g["id"] in met))
 
 
 def settle(store, cfg, ticker, scale, to):
@@ -198,7 +281,7 @@ def settle(store, cfg, ticker, scale, to):
     Runs inside the change that brought the report in, so a goal and its price can't come apart.
     What there is to say goes into that report's own message, `to`."""
     c = store.company(ticker)
-    if not c.get("goals"):
+    if not goals_of(store, c):
         return
     with store.whole():
         said = update(store, c, scale)
@@ -208,11 +291,30 @@ def settle(store, cfg, ticker, scale, to):
             store.say_more(to, f"{c['name']}: a report is in.", "\n".join(said))
 
 
+def look_back(store, c, upto):
+    """For a company that just came in: check its goals against the reports before, each as known on its day."""
+    from . import watch
+    L = store.all("SELECT accession,form FROM filing WHERE ticker=? AND facts IS NOT NULL AND form NOT LIKE '%/A' AND accepted<="
+                  "(SELECT accepted FROM filing WHERE accession=?) ORDER BY accepted DESC", c["ticker"], upto)
+    want = [r["accession"] for r in L[:6]] + [r["accession"] for r in [x for x in L if x["form"] in sec.ANNUAL][:3]]
+    for r in reversed(L):
+        if r["accession"] in want:
+            try:
+                b = watch.book(store, c, r["accession"], years=True)
+            except Unclear:
+                continue
+            if b.now.id == r["accession"]:
+                check(store, c, b, r["accession"])
+    update(store, c, None)
+
+
 def update(store, c, scale):
-    """Goal states and status as the reports in the store have them. Returns what there is to say."""
-    ticker, said = c["ticker"], []
+    """Goal states and status as the reports in the store have them. Returns what there is to say.
+    Without a scale the status stays as it is."""
+    ticker, said, blind = c["ticker"], [], []
     first = store.mark(f"first:{ticker}") != "done"
-    for g in c.get("goals", []):
+    top = store.one("SELECT accession FROM measure WHERE ticker=? ORDER BY period_end DESC LIMIT 1", ticker)
+    for g in goals_of(store, c):
         old = store.one("SELECT state FROM goal_state WHERE ticker=? AND id=?", ticker, g["id"])
         old = old["state"] if old else "open"
         new, note = state_of(store, c, g)
@@ -222,7 +324,15 @@ def update(store, c, scale):
         if new != old and not first:
             word = {"met": "Goal met", "lost": "Goal lost again", "missed": "Goal missed", "open": "Goal open again"}[new]
             said.append(f"{word}: {g['say']}.")
+        r = store.one("SELECT * FROM goal WHERE ticker=? AND id=? ORDER BY period_end DESC LIMIT 1", ticker, g["id"])
+        if g["kind"] == "number" and r and r["value"] is None and top and r["accession"] == top["accession"]:
+            blind.append(r["note"])
     store.mark(f"first:{ticker}", "done")
+    if blind:
+        said.append(f"{len(blind)} goal{'s' if len(blind) > 1 else ''} can't be checked in this report ({blind[0]}). "
+                    "What was met before still counts.")
+    if scale is None:
+        return said
     move = _move(store, c, scale, points(store, c))
     return said + ([move] if move else [])
 
@@ -230,7 +340,11 @@ def update(store, c, scale):
 def _move(store, c, scale, pts):
     t = c["ticker"]
     states = {r["id"]: r["state"] for r in store.all("SELECT id,state FROM goal_state WHERE ticker=?", t)}
-    must = [g["id"] for g in c["goals"] if g.get("must")]
+    must = [g["id"] for g in goals_of(store, c) if g.get("must")]
+    newest = store.one("SELECT form,period_end FROM filing WHERE accession=(SELECT accession FROM measure WHERE ticker=? "
+                       "ORDER BY period_end DESC LIMIT 1)", t)
+    if scale.get("move_on") == "year" and newest and newest["form"] not in sec.ANNUAL:
+        return ""
     last = store.one("SELECT max(period_end) p FROM goal WHERE ticker=?", t)["p"] or ""
     up, down = scale["move_up"], scale["move_down"]
     if c["status"] == "becoming":
