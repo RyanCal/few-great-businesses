@@ -11,6 +11,7 @@ DEFAULT = {
     "yearly_return": 0.09,
     "prices": {"source": "alpaca", "env": ""},
     "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
+    "backup": {"git": False},
     "readers": [],
     "reader_text": 70000,
     "limits": {"start": 0.15, "price": 0.20, "restated": 0.02, "shares": 0.08},
@@ -32,7 +33,7 @@ def load(path):
     path = Path(os.path.expanduser(path)).resolve()
     given = tomllib.loads(path.read_text()) if path.exists() else {}
     c = {**DEFAULT, **given}
-    for k in ("prices", "messages", "limits"):
+    for k in ("prices", "messages", "limits", "backup"):
         c[k] = {**DEFAULT[k], **given.get(k, {})}
     base = Path(os.path.expanduser(c["data"]))
     c["data"] = base if base.is_absolute() else path.parent / base

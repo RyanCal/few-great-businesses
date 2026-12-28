@@ -1,0 +1,22 @@
+# For your own PRIVATE repository, as .github/workflows/alive.yml.
+# Fails when the watch hasn't sent its daily copy for two days. GitHub then mails whoever set it up.
+name: Is the watch alive?
+on:
+  schedule: [{cron: "20 9 * * *"}]
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  alive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'P'
+          import json, sys
+          from datetime import datetime, timezone
+          at = datetime.fromisoformat(json.load(open("data/export/alive.json"))["at"])
+          hours = (datetime.now(timezone.utc) - at).total_seconds() / 3600
+          print(f"last copy {hours:.0f} hours ago")
+          sys.exit("The price watch has been silent for over two days. Look at the computer it runs on." if hours > 50 else 0)
+          P

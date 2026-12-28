@@ -3,6 +3,8 @@ import argparse
 import csv
 import fcntl
 import json
+import os
+import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -172,10 +174,53 @@ def health(cfg, store):
         last = datetime.fromisoformat(r["last_ok"]) if r and r["last_ok"] else None
         if last is None or now - last > timedelta(hours=hours):
             out.append(f"{words}: nothing fetched since {last.date() if last else 'the start'}" + (f" ({r['note'][:140]})" if r and r["note"] else ""))
+    b = store.one("SELECT * FROM step WHERE name='backup'")
+    if b and b["fails"] >= 3:
+        out.append(f"backups: the last {b['fails']} failed ({(b['note'] or '')[:140]})")
     stuck = store.one("SELECT count(*) n, min(at) a FROM message WHERE sent IS NULL AND at<?", (now - timedelta(hours=26)).isoformat())
     if stuck["n"]:
         out.append(f"messages: {stuck['n']} could not be sent since {stuck['a'][:10]}")
     return out
+
+
+def cmd_backup(cfg, store, a):
+    """Copy the database (the last seven are kept) and, if set, push the plain copies to the settings folder's own git."""
+    lock = once_at_a_time(cfg, "backup")
+    if lock is None:
+        return 0
+    try:
+        d = cfg["data"] / "copies"
+        d.mkdir(exist_ok=True)
+        new = d / f"watch-{store.clock():%Y-%m-%d}.db"
+        new.unlink(missing_ok=True)
+        store.db.execute("VACUUM INTO ?", (str(new),))
+        for old in sorted(d.glob("watch-*.db"))[:-7]:
+            old.unlink()
+        export(cfg, store)
+        if cfg["backup"].get("git"):
+            _push(cfg)
+        store.tried("backup", True)
+        print("copied to", new)
+    except Exception as e:
+        store.tried("backup", False, f"{type(e).__name__}: {str(e)[:300]}")
+        print("failed:", type(e).__name__, str(e)[:300])
+        return 1
+    return 0
+
+
+def _push(cfg):
+    """Commit data/export, and only that, in the repository that holds the settings file."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(cfg["file"].parent), *args], capture_output=True, text=True, timeout=180,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        if r.returncode:
+            raise RuntimeError(f"git {args[0]}: {r.stderr.strip()[-200:]}")
+        return r.stdout
+    git("add", "--", str(cfg["data"] / "export"))
+    if git("diff", "--cached", "--name-only").strip():
+        git("commit", "-q", "-m", "What the watch knows today", "--", str(cfg["data"] / "export"))
+    git("pull", "-q", "--rebase", "--autostash")
+    git("push", "-q")
 
 
 def cmd_demo(cfg, store, a):
@@ -218,6 +263,8 @@ def export(cfg, store):
     table("queue.csv", "SELECT id,key,ticker,state,tries,created,finished,note FROM job ORDER BY id")
     table("messages.csv", "SELECT id,key,at,sent,text FROM message ORDER BY id")
     table("goals.csv", "SELECT * FROM goal ORDER BY ticker,id,period_end")
+    (d / "alive.json").write_text(json.dumps({"at": store.stamp, "last good": {
+        r["name"]: r["last_ok"] for r in store.all("SELECT name,last_ok FROM step ORDER BY name")}}, indent=1))
     (d / "companies").mkdir(exist_ok=True)
     for c in store.companies():
         text = json.dumps(c, indent=1, ensure_ascii=False)
@@ -233,7 +280,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
                      ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check),
-                     ("demo", cmd_demo)):
+                     ("backup", cmd_backup), ("demo", cmd_demo)):
         p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
         p.set_defaults(fn=fn)
         if name == "run":

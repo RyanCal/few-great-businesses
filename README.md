@@ -39,9 +39,9 @@ The method is in [docs/METHOD.md](docs/METHOD.md), the test results with everyth
 2. Get share prices: a free [Alpaca](https://alpaca.markets) account (you agree to its terms yourself), its two keys in a file only you can read, and the path of that file in the config. Or fill a CSV by hand.
 3. Write a file for each company you know well. [docs/FORMAT.md](docs/FORMAT.md) explains it, `examples/companies/` has invented ones. This is the real work: deciding what a normal year looks like and how things could go wrong.
 4. `python3 -m pricetopay --config my/config.toml add my/companies`
-5. `ops/install.sh my/config.toml` puts it on your computer's own timers (Linux with systemd). `ops/install.sh --off` takes it off again. On other systems, let cron call `run` every half hour, `read` every hour and `health` twice a day.
+5. `ops/install.sh my/config.toml` puts it on your computer's own timers (Linux with systemd). `ops/install.sh --off` takes it off again. On other systems, let cron call `run` every half hour, `read` every hour, `health` twice a day and `backup` once a day.
 
-Keep that folder private. If you want a copy elsewhere, `data/export/` holds everything as plain files.
+Keep that folder private. If you make it a private git repository and set `git = true` under `[backup]`, `data/export/` goes there once a day as plain files. `examples/alive.yml` is a small GitHub job for that repository: it fails, and GitHub writes to you, when the copies stop coming. That's how you hear about it when the whole computer is down.
 
 ## Day to day
 
@@ -54,6 +54,7 @@ Keep that folder private. If you want a copy elsewhere, `data/export/` holds eve
 | `check` | Works out every price again from the stored reports and compares |
 | `run --all` | Does everything now |
 | `health` | Is the watch itself alive? |
+| `backup` | Copies the database, and pushes the plain copies to your own private git if you set that |
 
 ## The reader
 

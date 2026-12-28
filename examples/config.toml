@@ -17,6 +17,9 @@ to = "print"                           # or "telegram", with a bot of your own
 # env = "~/.config/telegram.env"       # TELEGRAM_BOT_TOKEN=... and TELEGRAM_CHAT_ID=...
 footer = "A calculation, not advice."  # stands under every message
 
+[backup]
+git = false                            # true: push data/export to the private git repository this file lies in
+
 [limits]                               # beyond these, a new figure waits until somebody has read the report
 start = 0.15
 price = 0.20

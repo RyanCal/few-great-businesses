@@ -488,6 +488,34 @@ class Examples(Case):
             watch.add_company(w.store, w.cfg, None, c)
 
 
+class Backup(Case):
+    def test_copies_and_private_git(self):
+        w = self.world()
+        self.add(w)
+        far = w.dir / "far.git"
+
+        def git(*a, at=None):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(at or w.dir), *a],
+                                  check=True, capture_output=True, text=True).stdout
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(far)], check=True)
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "t")
+        git("config", "user.email", "t@example.invalid")
+        (w.dir / "config.toml").write_text("")
+        git("add", "config.toml")
+        git("commit", "-qm", "x")
+        git("remote", "add", "origin", str(far))
+        git("push", "-qu", "origin", "main")
+        w.cfg["backup"] = {"git": True}
+        self.assertEqual(cli.cmd_backup(w.cfg, w.store, None), 0)
+        w.at += timedelta(days=1)
+        self.assertEqual(cli.cmd_backup(w.cfg, w.store, None), 0)
+        names = git("ls-tree", "-r", "--name-only", "main", at=far)
+        self.assertIn("data/export/companies/EXMP.json", names)
+        self.assertNotIn("watch", names)
+        self.assertEqual(len(list((w.cfg["data"] / "copies").glob("*.db"))), 2)
+
+
 class Messages(Case):
     def test_nothing_at_night_and_nothing_lost(self):
         w = self.world()

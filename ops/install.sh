@@ -4,7 +4,7 @@
 #   ops/install.sh --off                         turn off (data stays)
 set -euo pipefail
 units="$HOME/.config/systemd/user"
-names=(price-to-pay-run price-to-pay-read price-to-pay-health)
+names=(price-to-pay-run price-to-pay-read price-to-pay-health price-to-pay-backup)
 if [ "${1:-}" = "--off" ]; then
   for n in "${names[@]}"; do systemctl --user disable --now "$n.timer" 2>/dev/null || true; done
   echo "off. Turn on again: ops/install.sh <config.toml>"; exit 0
@@ -41,6 +41,7 @@ U
 unit price-to-pay-run    run    $'OnCalendar=*:0/30'          "Price to Pay: prices, reports, rates, messages" 1500
 unit price-to-pay-read   read   $'OnCalendar=*:17'            "Price to Pay: let a reader work through new reports" 3300
 unit price-to-pay-health health $'OnCalendar=*-*-* 09:20:00\nOnCalendar=*-*-* 17:20:00' "Price to Pay: is the watch itself alive" 300
+unit price-to-pay-backup backup $'OnCalendar=*-*-* 18:40:00'  "Price to Pay: daily copies" 600
 systemctl --user daemon-reload
 for n in "${names[@]}"; do systemctl --user enable --now "$n.timer"; done
 systemctl --user list-timers 'price-to-pay-*' --no-pager
