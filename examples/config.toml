@@ -12,6 +12,13 @@ file = "prices.csv"
 # source = "alpaca"                    # or your own free Alpaca account
 # env = "~/.config/alpaca.env"         # ALPACA_API_KEY=... and ALPACA_SECRET_KEY=...
 
+# A second source, if you have one. Where the two lie further apart than `agree`, the price waits until they agree again.
+# agree = 0.03
+# [prices.second]
+# source = "command"                   # a program of your own: see docs/FORMAT.md
+# name = "my broker"
+# command = ["python3", "~/my_prices.py"]
+
 [messages]
 to = "print"                           # or "telegram", with a bot of your own
 # env = "~/.config/telegram.env"       # TELEGRAM_BOT_TOKEN=... and TELEGRAM_CHAT_ID=...

@@ -36,7 +36,7 @@ The method is in [docs/METHOD.md](docs/METHOD.md), the test results with everyth
 ## Set it up
 
 1. Copy `examples/config.toml` to a private folder of your own and fill it in. Put your own mail address in `contact`; nothing runs without it. The SEC asks automated programs to say who runs them, and turned us away on the first day for not doing so. The address goes to the SEC and nowhere else.
-2. Get share prices: a free [Alpaca](https://alpaca.markets) account (you agree to its terms yourself), its two keys in a file only you can read, and the path of that file in the config. Or fill a CSV by hand.
+2. Get share prices: a free [Alpaca](https://alpaca.markets) account (you agree to its terms yourself), its two keys in a file only you can read, and the path of that file in the config. Or fill a CSV by hand. Any other broker or a key store works too: a small program of your own prints the prices (`source = "command"`, see [FORMAT.md](docs/FORMAT.md)). With two sources, a price counts only when both say about the same.
 3. Write a file for each company you know well. [docs/FORMAT.md](docs/FORMAT.md) explains it, `examples/companies/` has invented ones. This is the real work: deciding what a normal year looks like and how things could go wrong.
 4. `python3 -m pricetopay --config my/config.toml add my/companies`
 5. `ops/install.sh my/config.toml` puts it on your computer's own timers (Linux with systemd). `ops/install.sh --off` takes it off again. On other systems, let cron call `run` every half hour, `read` every hour, `health` twice a day and `backup` once a day.

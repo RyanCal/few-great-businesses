@@ -139,3 +139,18 @@ What happens: every new report updates the figures, then the goals, then the poi
 A smaller margin counts only once the report behind it has been read; a bigger one counts at once.
 
 A goal met on figures that are still held as doubtful counts only after a reader has confirmed them.
+
+## Share prices from a program of your own
+
+`source = "command"` starts your program and gives it one JSON object on its input. It prints one JSON object and ends with 0.
+
+| It gets | It prints |
+| --- | --- |
+| `{"closes": ["V", "MA"], "days": 12}` | `{"closes": {"V": {"2026-12-24": 447.41, "2026-12-28": 447.90}}}` |
+| `{"splits": ["V"], "since": "2026-01-01", "until": "2026-12-31"}` | `{"splits": [["V", "2026-06-10", 4]]}`, or `{"splits": []}` when it doesn't know |
+
+Prices are the ones of that day, not adjusted for later splits. The running day may hold the latest price. If the program fails, only that is written down, never what it printed, because that could hold a key.
+
+`python3 -m pricetopay.quotes` is such a program for Alpaca: it takes `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` from its environment, for keys that come out of a key store.
+
+With `[prices.second]` a second source runs beside the first. A price counts when both say about the same (`agree`, 3% if you don't set it), or when only one of them has it. The newer day wins. Where they differ, the price waits, and the daily self-check tells you when that goes on.
