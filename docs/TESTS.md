@@ -10,7 +10,8 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 | `python3 -m pricetopay demo`: two years of one invented company | runs through |
 | 26 real companies, their reports since 2018, one after the other as if they had just come out | 769 of 769 taken as the right report, in the right order |
 | The same 26 companies, prices worked out by hand and by a second program beforehand | all 26 come out the same |
-| Every figure used, held against the statements as the SEC draws them | **not run yet** |
+| 8,986 figures behind those reports, traced back | every one stands in the data file of the report it is said to come from, with the same dates and amount; every twelve months add up to twelve months; the 60 names they stand under were read through one by one |
+| The same figures, held against the statements as the SEC draws them | **not run yet** |
 | AI switched off for 30 days, 60 different ways | no report, job or message lost; one message to the owner after five days |
 | The program killed after every single write to its database | ends in the same state every time |
 | Four real companies played through 2026 in a process of its own, killed (`kill -9`) at 41 random moments | the same prices, reports, goals and messages as without a kill, each message once |
@@ -32,6 +33,8 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 - an insurer's premiums in two quarters of 2018, tagged in a way it doesn't know,
 - share pay at one company from 2020 to 2022, and equipment at another in one quarter of 2021, both under tags of their own,
 - reports so early that a full year before them was missing (the first one to four of each company).
+
+**What it takes from the year before.** Some small lines, like software bought or new leases, stand only in a company's yearly report. In between, the watch goes on with the last yearly figure. That was so in 64 of the 8,986 figures.
 
 Companies change the names of their figures without notice. When that happens again, you get a message and a held price, not a wrong one. Then you add the new name under `tags` in the company's file.
 
