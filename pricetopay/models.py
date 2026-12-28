@@ -55,7 +55,7 @@ def measure(book: Book, company):
     model = company["model"]
     n = book.now
     out = {"accession": n.id, "form": n.filing.form, "period_end": n.end, "filed": n.filing.filed,
-           "year_end": book.year.end, "parts": {}, "restated": {}, "missing": [], "absent": [], "gaps": {},
+           "year_end": book.year.end, "parts": {}, "restated": {}, "missing": [], "absent": [], "other_name": [], "gaps": {},
            "reports": sorted(r.id for r in book.reports)}
 
     def take(name, number):
@@ -65,6 +65,8 @@ def measure(book: Book, company):
             out["restated"][name] = number.restated
         if number.absent:
             out["absent"].append(name)
+        if number.other:
+            out["other_name"].append(name)
         if number.gap:
             out["gaps"][name] = number.gap
         return number.value

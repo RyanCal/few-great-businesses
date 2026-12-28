@@ -339,6 +339,9 @@ def _vanished(m, base, last):
         v = base.get(k)
         if k not in base["absent"] and isinstance(v, (int, float)) and abs(v) > (0.01 * per if k in BALANCE and per else 0.02 * big):
             out.append(f"{k.replace('_', ' ')} was {v / 1e6:,.0f} million before and isn't in the new report")
+    for k in m["other_name"]:
+        if k not in base["other_name"]:
+            out.append(f"{k.replace('_', ' ')} stands under another name than before, which may take in money that is set aside")
     for k, v in m["gaps"].items():
         if k not in base["gaps"] and abs(v) > 0.02 * big:
             out.append(f"{k.replace('_', ' ')} stands in only one of this year's and last year's columns")

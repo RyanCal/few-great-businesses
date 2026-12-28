@@ -71,10 +71,9 @@ def business_years(b, most=6):
         y = {"end": end}
         for name, key in {**flows, **balances}.items():
             got = None
-            for r in yearly:
-                got = b._get(r, key, end=end, **({"days": 365} if name in flows else {}))
-                if got:
-                    break
+            for last_resort in (False, True):          # the usual name in any report goes before another name in the newest
+                for r in yearly:
+                    got = got or b._get(r, key, last_resort, end=end, **({"days": 365} if name in flows else {}))
             if got is None and name in needed:
                 raise Unclear(f"no {key.replace('_', ' ')} for the year to {end}")
             y[name] = got[0] if got else None

@@ -58,7 +58,7 @@ Money per share is in the price's currency. Shares of one are fractions (0.10 is
 | `margin.rule` | `scale` (from scale.json), `none`, or `fixed` with a `value` |
 | `base_points` | Confidence before any goal is met, 0 to 100. Only for `scale` |
 | `events` | Known dates: `{"date": "2027-01-07", "kind": "dividend", "amount": 10.25, "note": "the price is for after this"}`, or `"kind": "split"` with `"ratio": 2`. A split counts once the share price shows it, so an announced date may be a few days off. Splits your price source knows of need no entry |
-| `tags` | Only when the company uses unusual names in its figures: `{"capex": ["us-gaap:PaymentsToAcquireProductiveAssets"]}` |
+| `tags` | Only when the company uses unusual names in its figures: `{"equipment": ["us-gaap:PaymentsToAcquireProductiveAssets"]}` |
 
 The code works out worth itself: ten years of free cash flow at 9% a year, or the market multiple, whichever is lower; then the margin; then never more than the price at which the low case still earns the 10-year Treasury yield. If you already have a price, put it under `published`: `{"buy": 85, "date": "2026-12-28"}`. The program refuses the file when its own sums say something else, so a price and its reasons can't come apart.
 

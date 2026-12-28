@@ -6,6 +6,7 @@ from unittest import mock
 
 from pricetopay import goals, watch
 from pricetopay.proven import nine_tests
+from pricetopay.sec import Fact
 from tests.test_watch import Case, yes
 
 SCALE = {"margin_by_points": [[0, .6], [50, .4], [90, .1], [100, 0]], "move_on": "year",
@@ -42,6 +43,32 @@ class Proven(Case):
             self.assertAlmostEqual(a[2], h[2], 5, a[0])
         self.assertEqual(goals.value_of(b, "proven_tests_met", "year"), hand["met"])
         self.assertEqual(goals.points(w.store, w.store.company("EXMP")), 10 * hand["met"] + (5 if hand["met"] == 9 else 0))
+
+    def renamed(self, w, *ends, value=None):
+        """The company reports its money on hand under another name in these reports, with last year's figure beside it."""
+        usual, other = "us-gaap:CashAndCashEquivalentsAtCarryingValue", "us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
+        for end in ends:
+            def change(facts, end=date.fromisoformat(end)):
+                v = value or next(f.value for f in facts if f.tag == usual)
+                return [f for f in facts if f.tag != usual] + [Fact(other, None, end.replace(year=end.year - k).isoformat(), v, "USD") for k in (0, 1, 2)]
+            w.over[w.filing(end).accession] = change
+
+    def test_money_on_hand_under_another_name(self):
+        w = self.world(at="2027-05-20", growth=.02)
+        self.renamed(w, "2024-12-31", "2026-12-31", value=9e9)
+        self.add(w, SCALE, period_end="2027-03-31", status="becoming", margin={"rule": "scale"}, base_points=0)
+        years = {y["end"][:4]: y["cash"] for y in goals.business_years(watch.book(w.store, w.store.company("EXMP"), years=True))}
+        self.assertEqual(years, {"2021": w.cash, "2022": w.cash, "2023": w.cash, "2024": 9e9, "2025": w.cash, "2026": 9e9})   # the usual name first, from any report
+
+    def test_a_price_on_money_under_another_name_waits_for_a_reader(self):
+        w = self.world(at="2026-11-20")
+        self.add(w)
+        self.renamed(w, "2026-12-31")
+        w.go("2027-02-25")
+        self.look(w)
+        held = w.store.held("EXMP")
+        self.assertIsNotNone(held)
+        self.assertIn("cash stands under another name than before", held["note"])
 
     def test_only_yearly_reports_move_it_and_an_early_reading_is_only_shown(self):
         w = self.company()

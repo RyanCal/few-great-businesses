@@ -53,6 +53,10 @@ BALANCES = {
                          "us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent"],
     "securities_long": ["us-gaap:MarketableSecuritiesNoncurrent", "us-gaap:AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"],
 }
+# Taken only where a report gives none of the names above. The first of these may hold money that is set aside.
+LAST_RESORT = {
+    "cash": ["us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "us-gaap:Cash"],
+}
 SHARES = ["us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding", "ifrs-full:AdjustedWeightedAverageShares"]
 MAY_BE_MISSING = {"software", "deals", "research", "interest", "gross_profit", "cost_of_sales", "debt_short",
                   "securities_short", "securities_long", "debt_long", "wear", "new_leases", "overhead",
@@ -125,6 +129,7 @@ class Number:
     parts: list            # [(sign, tag, start, end, value, accession)]
     restated: float = 0.0  # how far last year's part moved since it was first reported, as a share of the twelve months
     absent: bool = False   # not in the report at all, counted as zero
+    other: bool = False    # taken from a name of LAST_RESORT
     gap: float = 0.0       # this year's part is there and last year's isn't, or the other way round: the lone part
 
 
@@ -190,9 +195,11 @@ class Book:
                     best = max(best or 0, f.days)
         return best or 365
 
-    def _get(self, r, key, **kw):
+    def _get(self, r, key, last_resort=False, **kw):
         """Value of a key in one report: (value, facts used) or None."""
-        options, add = _choices(self.rule(key))
+        if last_resort and (key in self.tags or key not in LAST_RESORT):
+            return None
+        options, add = _choices(LAST_RESORT[key] if last_resort else self.rule(key))
         for option in options:
             got = []
             for t in option:
@@ -279,12 +286,15 @@ class Book:
 
     def balance(self, key, r=None):
         r = r or self.now
-        got = self._get(r, key)
+        got, other = self._get(r, key), False
+        if got is None:
+            got = self._get(r, key, last_resort=True)
+            other = got is not None
         if got is None:
             if key in MAY_BE_MISSING:
                 return Number(0.0, [], absent=True)
             raise Unclear(f"{r.id}: no figure for {key}")
-        return Number(got[0], [(s, f.tag, f.start, f.end, f.value, r.id) for s, f in got[1]])
+        return Number(got[0], [(s, f.tag, f.start, f.end, f.value, r.id) for s, f in got[1]], other=other)
 
     def shares(self, r=None):
         """Diluted shares, average of the newest quarter (of the year in a yearly report)."""
