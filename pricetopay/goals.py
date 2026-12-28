@@ -234,11 +234,43 @@ def cannot_check(store, c, accession, f, why):
             store.run("INSERT OR REPLACE INTO goal VALUES(?,?,?,?,?,?,?)", c["ticker"], g["id"], accession, f.period_end, None, None, why[:200])
 
 
+def check_later(store, c, corrected):
+    """An older report was corrected: the later ones may say something else about the goals now."""
+    from . import watch
+    old = watch._row(store, corrected)
+    for r in store.all("SELECT * FROM filing WHERE ticker=? AND facts IS NOT NULL AND period_end>? ORDER BY period_end, accepted", c["ticker"], old["period_end"]):
+        try:
+            b = watch.book(store, c, r["period_end"], years=needs_years(store, c))
+            if b.now.id != r["accession"]:
+                continue
+            had = {g["id"]: g for g in store.all("SELECT * FROM goal WHERE ticker=? AND accession=?", c["ticker"], b.now.id)}
+            check(store, c, b, b.now.id)
+        except Unclear:
+            continue
+        for g in store.all("SELECT * FROM goal WHERE ticker=? AND accession=?", c["ticker"], b.now.id):
+            was = had.get(g["id"])
+            if was and (was["note"] or "").startswith("waits"):
+                store.run("UPDATE goal SET note=? WHERE ticker=? AND id=? AND accession=?", was["note"], c["ticker"], g["id"], b.now.id)
+            elif was and was["ok"] != g["ok"]:       # counts once somebody has read the correction
+                store.run("UPDATE goal SET note=? WHERE ticker=? AND id=? AND accession=?", f"waits for a reader of {corrected}", c["ticker"], g["id"], b.now.id)
+
+
+def forget_after(store, ticker, accession):
+    """A company file stands on an older report than the watch: what the newer ones said about the goals comes again with them."""
+    newer = store.all("SELECT accession,seen FROM filing WHERE ticker=? AND accepted>(SELECT accepted FROM filing WHERE accession=?)", ticker, accession)
+    if not newer:
+        return
+    for f in newer:
+        store.run("DELETE FROM goal WHERE ticker=? AND accession=?", ticker, f["accession"])
+    since = min(f["seen"] for f in newer)
+    store.run("UPDATE goal_state SET state=CASE state WHEN 'lost' THEN 'met' ELSE 'open' END WHERE ticker=? AND since>=? AND state!='open'", ticker, since)
+
+
 RULE = ("kind", "metric", "over", "op", "value", "times", "lost_when", "question")
 
 
 def forget_changed(store, ticker, old, new):
-    """A goal with another rule is another goal, whatever its name."""
+    """A goal with another rule is another goal, whatever its name. Both lists hold the shared goals too."""
     was = {g["id"]: [g.get(k) for k in RULE] for g in old}
     for g in new:
         if g["id"] in was and was[g["id"]] != [g.get(k) for k in RULE]:
@@ -428,7 +460,8 @@ def _price_after(store, cfg, c, scale):
     from .models import margin_of
     t = c["ticker"]
     last = store.buy(t)
-    if not last or not last["body"] or store.held(t):
+    held = store.held(t)
+    if not last or not last["body"]:
         return []
     was = json.loads(last["body"])["margin"]
     pts = points(store, c)
@@ -436,10 +469,12 @@ def _price_after(store, cfg, c, scale):
     if abs(aim - was) < 0.0005:
         return []
     words = f"Its confidence is now {pts} of 100, which asks for a safety margin of {aim:.0%} instead of {was:.0%}."
-    if aim < was and last["state"] != "confirmed":
+    if aim < was and (held or last["state"] != "confirmed"):
         return [words + " The smaller margin counts once the report has been read."]
     acc, floor = last["accession"], watch._floor_in_use(store, c)
     x, p, m, base, margin = watch.work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor)
     store.add_price(t, p.buy, p.raw, last["state"], "goal", accession=acc, body=watch._body(c, x, p, m, margin, floor),
                     moved=watch.moved(x, p, last))
+    if held:                # the newest report still waits to be read
+        store.add_price(t, held["new"], held["raw"], "held", "goal", accession=held["accession"], body=json.loads(held["body"] or "null"), note=held["note"])
     return [words + (f" Buy price {watch.money(last['new'])} → {watch.money(p.buy)}." if p.buy != last["new"] else "")]

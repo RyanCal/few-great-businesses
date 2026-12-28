@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from . import goals, models, rates, sec
 from .config import user_agent
 from .figures import Book, Report, Unclear
-from .net import Net, Offline
+from .net import Gone, Net, Offline
 
 D = date.fromisoformat
 KEEP = 8                    # reports a company needs for its sums: this year, last year and the parts between
@@ -16,6 +16,8 @@ DEEP = 18                   # the same for goals that look three years back
 YEARS = 8                   # yearly reports for the nine tests: six business years, seen from each of the last three
 FLOOR_STEP = 0.0025         # the Treasury yield counts again after it has moved a quarter of a point
 FX_STEP = 0.03              # the same for an exchange rate
+SAME_SPLIT = 45             # days within which two splits of one ratio are one: the day it was announced for, and the day it came
+WAIT_FOR_DATA = 2           # days a new report may lack its data file before it is read without one
 JUMP = 0.24                 # a move in one day that may be a split, a spin-off or a mistake in the data
 
 
@@ -40,8 +42,9 @@ def add_company(store, cfg, net, c, scale=None, back=False):
     from .checks import company_file
     company_file(c, scale, (store.clock().date() + timedelta(days=1)).isoformat())       # it may be tomorrow already where the file was written
     c.setdefault("tags", {})
-    c["splits"] = c.get("splits", []) + [{"date": e["date"], "ratio": e["ratio"]} for e in c.get("events", []) if e["kind"] == "split"
-                                         and e["date"] <= store.clock().date().isoformat()]
+    c["splits"] = list(c.get("splits", []))
+    c["splits"] += [{"date": e["date"], "ratio": e["ratio"]} for e in c.get("events", []) if e["kind"] == "split"
+                    and e["date"] <= store.clock().date().isoformat() and not split_known(c, e["date"], e["ratio"])]
     c["events"] = [e for e in c.get("events", []) if e["kind"] != "split" or e["date"] > store.clock().date().isoformat()]
     t, r = c["ticker"], c["review"]
     for k in ("as_of", "basis"):                # the watch's own notes; whoever hands in a file starts afresh
@@ -52,9 +55,13 @@ def add_company(store, cfg, net, c, scale=None, back=False):
         if not back and old["review"]["filing"]["period_end"] > r["filing"]["period_end"]:
             raise Refused(f"{t}: the watch already stands on a newer report ({old['review']['filing']['period_end']}) than this file "
                           f"({r['filing']['period_end']}). Start from data/export/companies/{t}.json, or say --back")
-        known = {s["date"] for s in c["splits"]}
         # not marked as counted: a file from before a split still has to go into the new shares
-        c["splits"] += [{"date": s["date"], "ratio": s["ratio"]} for s in old.get("splits", []) if s["date"] not in known]
+        c["splits"] += [{"date": s["date"], "ratio": s["ratio"]} for s in old.get("splits", []) if not split_known(c, s["date"], s["ratio"])]
+    else:
+        for x in store.companies():             # one company, a new ticker: everything known of it moves along
+            if x["cik"] == c["cik"]:
+                store.rename(x["ticker"], t)
+                return add_company(store, cfg, net, c, scale, back)
     for s in c["splits"]:                       # a file from before a split still counts in the old shares
         if s["date"] > r["date"] and not s.get("counted"):
             models.split_review(c, s["ratio"])
@@ -67,9 +74,23 @@ def add_company(store, cfg, net, c, scale=None, back=False):
     if r.get("fx") is None and c.get("report_currency", "USD") != c.get("price_currency", "USD"):
         r["fx"] = _rates(store, c, {"period_end": r["filing"]["period_end"]})["fx"]
     fetch_reports(store, net, c, want)
+    try:                        # written after a correction of its own report came out: then it stands on the corrected one
+        b = book(store, c, r["filing"]["period_end"], max(r["date"] + "T23:59:59.999Z", _row(store, want)["accepted"]))
+        if b.now.id != want and b.now.end == r["filing"]["period_end"]:
+            want = b.now.id
+            r["filing"] = {"form": b.now.filing.form, "accession": want, "period_end": b.now.end}
+    except Unclear:
+        pass
     with store.whole():         # refused means nothing of it stays
         if old:
-            goals.forget_changed(store, t, old.get("goals", []), c.get("goals", []))
+            goals.forget_changed(store, t, goals.goals_of(store, old), goals.goals_of(store, c))
+            goals.forget_after(store, t, want)
+        # whoever wrote this file has read this report and the ones before it
+        store.run("UPDATE filing SET state='done' WHERE ticker=? AND state='new' AND accepted<="
+                  "(SELECT accepted FROM filing WHERE accession=?)", t, want)
+        store.run("UPDATE job SET state='done', finished=?, note='settled by a new company file' WHERE ticker=? AND state!='done' AND "
+                  "substr(key,6) IN (SELECT accession FROM filing WHERE ticker=? AND accepted<=(SELECT accepted FROM filing WHERE accession=?))",
+                  store.stamp, t, t, want)
         store.save_company(c)
         base = _base(store, c)
         if goals.goals_of(store, c):
@@ -84,21 +105,24 @@ def add_company(store, cfg, net, c, scale=None, back=False):
             raise Refused(f"{t}: the file says {money(pub)}, its own inputs give {money(buy)}")
         last = store.buy(t)
         if last is None or old is None or old["review"] != r or last["new"] != buy:
-            store.add_price(t, buy, p.raw, "confirmed", "review", accession=want, body=_body(c, x, p, base, margin), note=r.get("by"))
-        # whoever wrote this file has read this report and the ones before it
-        store.run("UPDATE filing SET state='done' WHERE ticker=? AND state='new' AND accepted<="
-                  "(SELECT accepted FROM filing WHERE accession=?)", t, want)
-        store.run("UPDATE job SET state='done', finished=?, note='settled by a new company file' WHERE ticker=? AND state!='done' AND "
-                  "substr(key,6) IN (SELECT accession FROM filing WHERE ticker=? AND accepted<=(SELECT accepted FROM filing WHERE accession=?))",
-                  store.stamp, t, t, want)
+            store.add_price(t, buy, p.raw, "confirmed", "review", accession=want, body=_body(c, x, p, base, margin, r.get("floor")), note=r.get("by"))
+        if c["status"] in ("great", "becoming") and rates.average(store, "treasury_10y", 30):
+            _new_rate(store, cfg, c, _floor(store), scale)          # the file may be older than the last move of the yield
     return p
 
 
-def _body(c, x, p, m, margin, floor=None, fx=None):
+def split_known(c, day, ratio):
+    """Is this split among those of the company? The day it was announced for and the day it came may differ."""
+    def apart(s):
+        return abs((D(s["date"]) - D(day)).days)
+    return any(apart(s) <= 3 or (apart(s) <= SAME_SPLIT and abs(s["ratio"] / ratio - 1) < 0.001) for s in c.get("splits", []))
+
+
+def _body(c, x, p, m, margin, floor=None):
     return {"inputs": {k: v for k, v in x.items() if isinstance(v, (int, float))}, "steps": x.get("lines"),
             "net_steps": x.get("net_lines"), "worth": p.worth, "cash_route": p.cash_route,
             "market_route": p.market_route, "low_limit": p.low_limit if p.low_limit < 1e9 else None, "margin": margin, "set_by": p.set_by,
-            "returns": p.returns, "period_end": m["period_end"], "floor": floor, **({"fx": fx} if fx else {})}
+            "returns": p.returns, "period_end": m["period_end"], "floor": floor, **({"fx": x["fx"]} if x.get("fx") else {})}
 
 
 # -- reports in ------------------------------------------------------------------------------------------
@@ -126,6 +150,8 @@ def fetch_reports(store, net, c, want):
     if at is None:
         raise Refused(f"{c['ticker']}: the SEC lists no report {want} for company number {c['cik']}")
     load = L[at:at + (DEEP if deep else KEEP)]
+    # corrections of that report which were out when the file was written
+    load += [f for f in L[:at] if f.period_end == L[at].period_end and f.filed <= c["review"]["date"]]
     if goals.needs_years(store, c):
         since = (today - timedelta(days=366 * YEARS + 120)).isoformat()
         yearly = [f for f in sec.listing(net, c["cik"], [x for x in sec.ANNUAL if not x.endswith("/A")], since=since) if f.accepted <= L[at].accepted]
@@ -170,7 +196,7 @@ def _row(store, accession):
 
 
 def _measure(store, c, accession, known=None):
-    """What a report says, with every correction of it and of the reports before it that is known."""
+    """What a report says, with every correction of the reports before it that is known."""
     b = book(store, c, _row(store, accession)["period_end"], known)
     if b.now.id != accession:
         raise Unclear(f"{accession} is not the newest report of its day ({b.now.id} is)")
@@ -221,16 +247,28 @@ def _rates(store, c, m, review=False):
 
 # -- a price from the newest report ----------------------------------------------------------------------------------
 
-def work_out(store, cfg, c, accession, scale=None, confirmed=False, floor=None, cause="filing"):
+def _fx_in_use(store, c):
+    """The exchange rate of the last price, until it has moved far enough to count again."""
+    last = store.buy(c["ticker"])
+    used = (json.loads(last["body"]) if last and last["body"] else {}).get("fx") or c["review"].get("fx")
+    r = rates.latest(store, c["report_currency"] + c["price_currency"])
+    if r is None:
+        raise Offline(f"no exchange rate for {c['report_currency']} yet")
+    return used if used and abs(r["value"] / used - 1) < FX_STEP else r["value"]
+
+
+def work_out(store, cfg, c, accession, scale=None, confirmed=False, floor=None):
     base = _base(store, c)
     m = _measure(store, c, accession)
     if m["accession"] == base["accession"] and m["reports"] == base["reports"]:
         m = base
     base_rates = _rates(store, c, base, review=True)
-    now_rates = _rates(store, c, m) if cause == "rate" or m is not base else base_rates
-    if cause != "rate" and "fx" in base_rates and abs(now_rates["fx"] / base_rates["fx"] - 1) < FX_STEP:
-        now_rates["fx"] = base_rates["fx"]
+    now_rates = _rates(store, c, m)
+    if "fx" in base_rates:
+        now_rates["fx"] = _fx_in_use(store, c)
     x = models.inputs(c, base, m, base_rates, now_rates, confirmed)
+    if "fx" in now_rates:
+        x["fx"] = now_rates["fx"]
     margin = models.margin_of(c, scale, goals.points(store, c))
     if not confirmed and (c.get("margin") or {}).get("rule") == "scale":
         last = store.buy(c["ticker"])          # a smaller margin has to wait until the report is read, a bigger one doesn't
@@ -355,6 +393,8 @@ def process_filing(store, cfg, accession, scale=None):
                 goals.check(store, c, b, accession, doubtful=bool(why))
         except Unclear as e:
             goals.cannot_check(store, c, accession, f, str(e))
+        if late:
+            goals.check_later(store, c, accession)          # figures of later reports may rest on this one
         change = moved(x, p, last) if p else []
         if c["status"] not in ("no-price", "out") and not (late and p is None):
             store.add_price(t, p.buy if p else None, p.raw if p else None, "held" if why else "provisional", "filing",
@@ -419,8 +459,13 @@ def _look_at(store, cfg, net, c, scale):
         f = sec.Filing(**json.loads(r["body"]))
         try:
             _load_facts(store, net, f)
-        except LookupError as e:
+        except (LookupError, ValueError, SyntaxError, Unclear, Gone) as e:         # none, or one nobody can read
+            if store.clock() - datetime.fromisoformat(f.accepted.replace("Z", "+00:00")).astimezone(store.clock().tzinfo) < timedelta(days=WAIT_FOR_DATA):
+                continue                    # the list is often a little ahead of the data; it stays new until then
             with store.whole():
+                old = store.buy(t)
+                store.say(f"price:{t}:{f.accession}", f"{c['name']}: a new report is in, without figures that I can read. The buy price stays at "
+                                                      f"{money(old['new'] if old else None)} until somebody has read it.\n{f.url}")
                 _ask_reader(store, c, f, None, ["the report has no data file"])
                 store.run("UPDATE filing SET state='done', note=? WHERE accession=?", str(e)[:200], f.accession)
             continue
@@ -432,7 +477,7 @@ def _letter(store, net, c, f):
     """Foreign companies send results as letters without a data file (6-K). Only those with results get read.
     The letter itself is often a cover page, and the results are a paper attached to it."""
     from . import text
-    if f.filed <= c["review"]["date"] or f.filed <= c.get("taken_in", ""):
+    if f.filed < c["review"]["date"]:           # one of the same day may be news
         return _save_filing(store, c["ticker"], f, "skipped")
     papers = [f.document] + [n for n in sec.papers(net, f) if n != f.document][:6]
     found = None
@@ -464,7 +509,9 @@ def look_at_prices(store, cfg, src):
     today = at.date().isoformat()
     # splits: a few weeks back every time, and years back once for a company that just came in
     fresh = [t for t in tickers if store.mark(f"splits:{t}") != "known"]
-    found = src.splits(tickers, (at.date() - timedelta(days=45)).isoformat(), today)
+    asked = [r["last_ok"] for r in store.all("SELECT last_ok FROM step WHERE name LIKE 'prices %' AND last_ok IS NOT NULL") if r["last_ok"]]
+    silent = (at - datetime.fromisoformat(min(asked))).days if asked else 0
+    found = src.splits(tickers, (at.date() - timedelta(days=45 + silent)).isoformat(), today)
     if fresh:
         found += src.splits(fresh, (at.date() - timedelta(days=6 * 366)).isoformat(), today)
     for t, d, ratio in sorted(set(found), key=lambda s: s[1]):
@@ -474,7 +521,7 @@ def look_at_prices(store, cfg, src):
     for c in store.companies("great", "becoming", "no-price"):
         for e in c.get("events", []):
             if e["kind"] == "split" and e["date"] <= today:          # announced in the company file
-                _split(store, c["ticker"], e["date"], e["ratio"])
+                _announced(store, c, e, closes.get(c["ticker"]) or {}, today)
     missing, seen = [], {}
     for t in tickers:
         days = closes.get(t) or {}
@@ -487,6 +534,24 @@ def look_at_prices(store, cfg, src):
             seen[t] = _take_prices(store, store.company(t), days, src.name)
     store.tried("prices", bool(seen), "no price for " + ", ".join(missing) if missing else "")
     return seen
+
+
+def _announced(store, c, e, days, today):
+    """A split somebody wrote into the company file counts once the share price shows it: announced dates slip, and often
+    they name another day than the first one at the new price."""
+    t = c["ticker"]
+    seen = {r["day"]: r["close"] for r in store.all("SELECT day,close FROM quote WHERE ticker=? AND day>=?", t, (D(e["date"]) - timedelta(days=12)).isoformat())}
+    seen = sorted({**seen, **days}.items())
+    if not seen or 0.75 < e["ratio"] < 1.33:                 # nothing to see it by
+        return _split(store, t, e["date"], e["ratio"])
+    for (_, a), (day, b) in zip(seen, seen[1:]):
+        if day >= (D(e["date"]) - timedelta(days=5)).isoformat() and abs(a / b / e["ratio"] - 1) < 0.25:
+            return _split(store, t, day, e["ratio"])
+    if (D(today) - D(e["date"])).days > SAME_SPLIT:
+        c["events"] = [x for x in c["events"] if x != e]
+        store.save_company(c)
+        store.say(f"nosplit:{t}:{e['date']}", f"{c['name']}: the split announced for {e['date']} ({e['ratio']:g} for 1) never showed in the share price, so I "
+                                              "have not counted it. Please look it up.")
 
 
 def _take_prices(store, c, days, source):
@@ -551,9 +616,10 @@ def _split(store, t, day, ratio):
         return
     with store.whole():
         c = store.company(t)
-        if any(abs((D(s["date"]) - D(day)).days) <= 3 for s in c.get("splits", [])):
+        if split_known(c, day, ratio):
             return
         c.setdefault("splits", []).append({"date": day, "ratio": ratio, "counted": True})
+        c["events"] = [e for e in c.get("events", []) if e["kind"] != "split" or not split_known(c, e["date"], e["ratio"])]
         r = c["review"]
         if day <= r["date"] and r.get("basis") != "watch":       # whoever wrote the file knew of it
             store.save_company(c)
@@ -618,14 +684,14 @@ def _new_rate(store, cfg, c, floor, scale):
         return False
     fx = None
     if c.get("report_currency", "USD") != c.get("price_currency", "USD"):
-        now_fx = _rates(store, c, {"period_end": body["period_end"]})["fx"]
-        if abs(now_fx / (body.get("fx") or c["review"].get("fx", now_fx)) - 1) >= FX_STEP:
+        now_fx = _fx_in_use(store, c)
+        if now_fx != (body.get("fx") or c["review"].get("fx")):
             fx = now_fx
     if abs(floor - used) < FLOOR_STEP and not fx:
         return False
     acc = last["accession"]
-    x, p, m, base, margin = work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor, cause="rate")
-    store.add_price(t, p.buy, p.raw, last["state"], "rate", accession=acc, body=_body(c, x, p, m, margin, floor, fx), moved=[
+    x, p, m, base, margin = work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor)
+    store.add_price(t, p.buy, p.raw, last["state"], "rate", accession=acc, body=_body(c, x, p, m, margin, floor), moved=[
         {"input": "treasury_10y", "say": "10-year Treasury yield", "old": round(used * 100, 2), "new": round(floor * 100, 2)}])
     if p.buy == last["new"]:
         return False

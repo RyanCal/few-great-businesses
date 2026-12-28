@@ -107,6 +107,21 @@ class Store:
                  "body=excluded.body, status=excluded.status, updated=excluded.updated",
                  c["ticker"], json.dumps(c, ensure_ascii=False), c["status"], self.stamp)
 
+    def rename(self, old, new):
+        """A company has a new ticker. Everything known of it moves along."""
+        with self.whole():
+            for table in ("filing", "measure", "price", "quote", "job", "goal", "goal_state"):
+                self.run(f"UPDATE {table} SET ticker=? WHERE ticker=?", new, old)
+            for m in self.all("SELECT name FROM mark"):
+                p = m["name"].split(":")
+                if len(p) > 1 and p[1] == old:
+                    self.run("UPDATE OR REPLACE mark SET name=? WHERE name=?", ":".join([p[0], new, *p[2:]]), m["name"])
+            for k in ("prices", "reports"):
+                self.run("UPDATE OR REPLACE step SET name=? WHERE name=?", f"{k} {new}", f"{k} {old}")
+            c = self.company(old)
+            self.run("DELETE FROM company WHERE ticker=?", old)
+            self.save_company({**c, "ticker": new})
+
     # -- buy prices -----------------------------------------------------------------
 
     def buy(self, ticker):
@@ -168,7 +183,7 @@ class Store:
 
     def give_back(self, job_id, note, wait_minutes):
         """Not done: it stays in the queue, however often it fails."""
-        self.run("UPDATE job SET state='waiting', worker=NULL, lease_until=NULL, next_try=?, note=? WHERE id=?",
+        self.run("UPDATE job SET state='waiting', worker=NULL, lease_until=NULL, next_try=?, note=? WHERE id=? AND state='running'",
                  (self.clock() + timedelta(minutes=wait_minutes)).isoformat(), note[:500], job_id)
 
     # -- steps ---------------------------------------------------------------------------

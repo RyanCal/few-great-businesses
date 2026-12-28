@@ -33,6 +33,9 @@ def split_review(c, ratio):
                 d[k] = d[k] / ratio
     cut(c["review"], "start", "net")
     cut(c, "look_again_at")
+    for e in c.get("events", []):
+        if e["kind"] == "dividend":
+            cut(e, "amount")
     if c.get("heavy"):
         c["heavy"]["shares"] *= ratio
         cut(c["heavy"], "market_base")
@@ -164,14 +167,14 @@ def _raw(company, m, base, rates):
         own = (m["own_funds"] / 1e6 + own_add) / sh
         gain = (m["sales"] * (1 - p["cost_ratio"]) + m["investment_income"] - m["interest"] - m["overhead"]) / 1e6 + add
         earned = gain * (1 - p["tax"]) / sh
-        return earned - p["growth"] * own, 0.0, {"lines": lines, "net_lines": own_lines, "grown": grown,
-                                                 "own": own, "earned": earned}
+        return (earned - p["growth"] * own) * fx, 0.0, {"lines": lines, "net_lines": own_lines, "grown": grown,
+                                                        "own": own * fx, "earned": earned * fx}
     if model == "broker":
         p = company["broker"]
         points = rates.get("fed_funds_year", p["rate_assumed"]) - p["rate_assumed"]
         e = m["earnings_a_share"]
-        return e * (1 - p["per_point"] * points) + add / sh, 0.0, {"lines": lines, "net_lines": [], "grown": grown,
-                                                                   "earned": e}
+        return (e * (1 - p["per_point"] * points) + add / sh) * fx, 0.0, {"lines": lines, "net_lines": [], "grown": grown,
+                                                                          "earned": e * fx}
     raise Unclear(f"unknown model {model!r}")
 
 
@@ -223,10 +226,13 @@ def _heavy(company, base, m):
     spent = ((m["equipment"] + m["new_leases"]) - (base["equipment"] + base["new_leases"])) / b
     shares = h["shares"] + (m["shares"] - base["shares"]) / b
     profit = (m["operating_profit"] / m["shares"]) / (base["operating_profit"] / base["shares"])
-    return {"operating": h["operating"] + made(m) - made(base), "upkeep": up, "upkeep_short": up_short,
+    now, lines, _ = steps(company, m, base)
+    then, _, _ = steps(company, base, base)
+    operating = h["operating"] + made(m) - made(base) + (now - then) / 1e3
+    return {"operating": operating, "upkeep": up, "upkeep_short": up_short,
             "growth": max(0.0, h["growth"] + spent - (up - h["upkeep"])), "net": h["net"] + (m["net"] - base["net"]) / b,
             "shares": shares, "market_base": h["market_base"] * profit,
-            "start": (h["operating"] + made(m) - made(base) - up) / shares, "lines": [], "net_lines": []}
+            "start": (operating - up) / shares, "lines": lines, "net_lines": []}
 
 
 # -- the price ----------------------------------------------------------------------------------------------

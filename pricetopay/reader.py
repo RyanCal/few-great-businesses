@@ -31,7 +31,8 @@ The starting figure is free cash flow a share in a NORMAL year, from the last tw
 
 Answer these:
 1. steps: which amounts in the twelve months are not normal and would mislead (a one-off refund, tax timing, a
-   legal payment, a deal's costs, customers' money)? After tax, in millions of the report's currency. Minus lowers the figure.
+   legal payment, a deal's costs, customers' money)? {tax} tax, in millions of the report's currency. Minus lowers the figure.
+   A one-off needs the end of the quarter it fell in, and only a quarter inside the twelve months to {end} counts.
    Only what the report shows; quote the sentence or table row you take it from, word for word, 12 to 300 characters. The quote
    has to hold the amount itself.
    Steps the earlier reader made are listed; say for each whether it still holds ("keep", "drop" or a new amount). To drop or
@@ -69,7 +70,7 @@ def job_for(c, f, m, why, change=(), x=None, p=None, asked=()):
         "buy_price": p.buy if p else None, "doubts": list(why), "changed": list(change),
         "questions": [{"id": g["id"], "say": g["say"], "question": g.get("question"), "where": g.get("where")}
                       for g in asked if g["kind"] == "read"],
-        "rules": RULES,
+        "rules": RULES.replace("{tax}", "Before" if c["model"] == "insurer" else "After").replace("{end}", f.period_end),
     }
 
 
@@ -170,6 +171,10 @@ def _day(v):
         return False
 
 
+def _in_the_year(quarter_end, period_end):
+    return models._in_window(quarter_end, {"period_end": period_end})
+
+
 MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
 
 
@@ -215,11 +220,14 @@ def check_answer(j, words, body):
             answer["old_steps"].append({k: s.get(k) for k in ("name", "do", "millions", "quote")})
     for s in rows("new_steps"):
         if (_number(s.get("millions")) and s.get("kind") in ("one-off", "every-year") and s.get("name")
-                and (s["kind"] == "every-year" or _day(s.get("quarter_end"))) and quoted(s) and fits(str(s["quote"]), s["millions"])):
+                and (s["kind"] == "every-year" or _day(s.get("quarter_end"))) and quoted(s) and fits(str(s["quote"]), s["millions"])
+                and not (s["kind"] == "one-off" and not _in_the_year(s["quarter_end"], body["report"]["period_end"]))):
             answer["new_steps"].append({**{k: s.get(k) for k in ("millions", "kind", "quarter_end")},
                                         "name": say(s["name"], 80), "quote": say(s["quote"], 300)})
         else:
-            dropped.append(f"a step without a quote that holds its amount: {say(s, 260)}")
+            dropped.append((f"a one-off from outside the twelve months to {body['report']['period_end']}" if s.get("kind") == "one-off" and _day(s.get("quarter_end"))
+                            and not _in_the_year(s["quarter_end"], body["report"]["period_end"]) else "a step without a quote that holds its amount")
+                           + f": {say(s, 260)}")
     asked = {q["id"] for q in body["questions"]}
     for g in rows("goals"):
         if g.get("id") in asked and isinstance(g.get("ok"), bool) and quoted(g):
@@ -292,7 +300,7 @@ def apply(store, cfg, job_id, who, answer, dropped, scale=None, by_owner=False):
         said = []
         if goals.goals_of(store, c):
             # what the figures say about the goals counts now that somebody has read the report
-            store.run("UPDATE goal SET note=NULL WHERE accession=? AND note LIKE 'waits%'", acc)
+            store.run("UPDATE goal SET note=NULL WHERE note LIKE 'waits%' AND (accession=? AND note NOT LIKE '% of %' OR note LIKE '% of ' || ?)", acc, acc)
             said = goals.update(store, c, scale)
             c = store.company(t)
         if c["status"] in ("no-price", "out"):
@@ -324,12 +332,23 @@ def _steps_after(c, answer, report, grown):
         elif s["kind"] == "every-year":
             s = {**s, "millions": round(s["millions"] * grown, 3)}       # it has grown with sales since it was written down
         steps.append(s)
-    # two reports in a row show the same refund: it counts once
-    fresh = [s for s in answer["new_steps"] if not any(k["kind"] == s["kind"] and k.get("quarter_end") == s.get("quarter_end") and "millions" in k
-                                                       and abs(k["millions"] - s["millions"]) <= 0.03 * abs(s["millions"]) for k in steps)]
-    return steps + [{"name": s["name"], "millions": s["millions"], "kind": s["kind"],
-                     "source": f"{report['form']} {report['period_end']}: “{s['quote'][:160]}”",
-                     **({"quarter_end": s["quarter_end"]} if s["kind"] == "one-off" else {})} for s in fresh]
+    for s in answer["new_steps"]:
+        new = {"name": s["name"], "millions": s["millions"], "kind": s["kind"], "source": f"{report['form']} {report['period_end']}: “{s['quote'][:160]}”",
+               **({"quarter_end": s["quarter_end"]} if s["kind"] == "one-off" else {})}
+
+        def same(k):        # two reports in a row show the same refund, perhaps with a better figure: it counts once
+            return k["kind"] == new["kind"] and k.get("quarter_end") == new.get("quarter_end") and "millions" in k and (
+                text.squash(k["name"]) == text.squash(new["name"]) or abs(k["millions"] - new["millions"]) <= 0.03 * abs(new["millions"]))
+        twin = next((i for i, k in enumerate(steps) if same(k)), None)
+        if twin is not None:
+            steps[twin] = {**new, "name": steps[twin]["name"]}
+            continue
+        names, n, plain = {k["name"] for k in steps}, 2, new["name"]
+        while new["name"] in names:         # another step under a name that is taken
+            new["name"] = f"{plain} ({new.get('quarter_end') or n})" if n == 2 else f"{plain} ({n})"
+            n += 1
+        steps.append(new)
+    return steps
 
 
 def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, scale, said, result, by_owner):
@@ -343,11 +362,12 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
         trial = json.loads(json.dumps(c))
         trial["review"]["adjustments"] = steps
         added = models.steps(trial, m, m)[0] - models.steps(c, m, base)[0]
-        rate = watch._rates(store, c, m).get("fx", 1.0)
-        if c["review"].get("fx") and abs(rate / c["review"]["fx"] - 1) < watch.FX_STEP:
-            rate = c["review"]["fx"]
+        rate = x0.get("fx", 1.0)
         x = dict(x0)
-        if c["model"] != "heavy-investor":
+        if c["model"] == "heavy-investor":
+            x["operating"] = x0["operating"] + added / 1e3
+            x["start"] = x0["start"] + added / 1e3 / x0["shares"]
+        else:
             after_tax = 1 - c["insurer"]["tax"] if c["model"] == "insurer" else 1.0
             x["start"] = x0["start"] + added * after_tax / (m["shares"] / 1e6) * rate
         p = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin)
@@ -407,21 +427,24 @@ def _carry_on(store, cfg, c, scale, last, held, top, floor, who, answer, said, f
     t = c["ticker"]
     try:
         x, p, m, base, margin = watch.work_out(store, cfg, c, top, scale, floor=floor)
-        why = watch.doubts(cfg, c, m, base, x, p, last)
-    except (Unclear, ZeroDivisionError) as e:        # the newest can't be worked out: the report just read sets the price until it can
+        why = watch.doubts(cfg, c, m, base, x, p, {"new": read[1].buy, "body": json.dumps(watch._body(c, read[0], read[1], read[2], read[3], floor))})
+        new = (p.buy, p.raw, watch._body(c, x, p, m, margin, floor))
+    except (Unclear, ZeroDivisionError) as e:
+        why, new = [f"a figure is missing or unclear ({e})"], (None, None, None)
+    if why:          # the newest can't be trusted yet: the report just read sets the price until it can
         x, p, m, margin, aim = read
         store.add_price(t, p.buy, p.raw, "confirmed", "reader", accession=aim, moved=watch.moved(x, p, last),
                         body=watch._body(c, x, p, m, margin, floor), note=f"read by {who}: {answer['summary']}")
-        store.add_price(t, None, None, "held", "reader", accession=top, note=f"a figure is missing or unclear ({e})")
+        store.add_price(t, new[0], new[1], "held", "reader", accession=top, body=new[2], note="; ".join(why))
         store.say(f"read:{f['accession']}", f"{c['name']}: buy price {watch.money(last['new'])} → {watch.money(p.buy)}, now that the report to "
-                  f"{f['period_end']} has been read. The newest one still waits, with a figure missing.\n\n{answer['summary']}\n"
-                  + "\n".join(list(said) + [f["url"]]))
+                  f"{f['period_end']} has been read. The newest one still waits: {'; '.join(why)}.\n\n{answer['summary']}\n"
+                  + "\n".join(watch.told(watch.moved(x, p, last)) + list(said) + [f["url"]]))
         return "firm"
     change = watch.moved(x, p, last)
-    store.add_price(t, p.buy, p.raw, "held" if why else "provisional", "reader", accession=top, moved=change,
-                    body=watch._body(c, x, p, m, margin, floor), note="; ".join(why) or f"{f['period_end']} read by {who}: {answer['summary']}")
+    store.add_price(t, p.buy, p.raw, "provisional", "reader", accession=top, moved=change,
+                    body=watch._body(c, x, p, m, margin, floor), note=f"{f['period_end']} read by {who}: {answer['summary']}")
     lines = watch.told(change) + list(said)
-    if not why and (p.buy != last["new"] or said):
+    if p.buy != last["new"] or said:
         store.say(f"read:{f['accession']}", f"{c['name']}: buy price {watch.money(last['new'])} → {watch.money(p.buy)}, now that the report to "
                   f"{f['period_end']} has been read. The newest one still waits.\n\n{answer['summary']}\n" + "\n".join(lines + [f["url"]]))
     return "firm"

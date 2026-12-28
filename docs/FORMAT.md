@@ -47,16 +47,17 @@ Money per share is in the price's currency. Shares of one are fractions (0.10 is
 
 | Field | What it means |
 | --- | --- |
+| `ticker`, `cik` | The share, and the company's number at the SEC. When a company gets a new ticker, add its file again with the new one: everything known of it moves along |
 | `status` | `great`, `becoming`, `no-price` (watched, no buy price yet) or `out` |
 | `model` | `free-cash-flow` for nearly all. `insurer`, `broker` and `heavy-investor` need extra inputs, see [METHOD.md](METHOD.md) |
 | `review.start` | Free cash flow a share in a normal year, the figure the worth starts from |
 | `review.net` | Cash minus debt, a share. Negative when it owes more |
-| `review.adjustments` | Every step between the reported last twelve months and `start`. In millions of the report currency, minus lowers the start. `one-off` needs `quarter_end`: it drops out by itself when that quarter leaves the last twelve months. `every-year` stays until a reader changes it |
+| `review.adjustments` | Every step between the reported last twelve months and `start`. In millions of the report currency, after tax (before tax for an `insurer`), minus lowers the start. `one-off` needs `quarter_end`: it drops out by itself when that quarter leaves the last twelve months. `every-year` stays until a reader changes it |
 | `cases` | `g1` growth a year in years 1 to 5, `g2` in years 6 to 10, `forever` after that, `lost` the share of free cash flow lost in the first three years |
 | `market_multiple` | Price over free cash flow a share that was cheaper than three quarters of the last ten years. `null` when it can't be measured |
 | `margin.rule` | `scale` (from scale.json), `none`, or `fixed` with a `value` |
 | `base_points` | Confidence before any goal is met, 0 to 100. Only for `scale` |
-| `events` | Known dates: `{"date": "2027-01-07", "kind": "dividend", "amount": 10.25, "note": "the price is for after this"}`, or `"kind": "split"` with `"ratio": 2` |
+| `events` | Known dates: `{"date": "2027-01-07", "kind": "dividend", "amount": 10.25, "note": "the price is for after this"}`, or `"kind": "split"` with `"ratio": 2`. A split counts once the share price shows it, so an announced date may be a few days off. Splits your price source knows of need no entry |
 | `tags` | Only when the company uses unusual names in its figures: `{"capex": ["us-gaap:PaymentsToAcquireProductiveAssets"]}` |
 
 The code works out worth itself: ten years of free cash flow at 9% a year, or the market multiple, whichever is lower; then the margin; then never more than the price at which the low case still earns the 10-year Treasury yield. If you already have a price, put it under `published`: `{"buy": 85, "date": "2026-12-28"}`. The program refuses the file when its own sums say something else, so a price and its reasons can't come apart.
