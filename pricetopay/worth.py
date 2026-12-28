@@ -117,7 +117,8 @@ def price(inputs, cases, *, rate, floor, margin=0.0, multiple=None, step=5, mode
         market = multiple * base + (max(n, 0) if inputs.get("market_adds_cash", True) else 0) if multiple else None
     cash = value("middle", rate)
     worth = cash if market is None else min(cash, market)
-    limit = value("low", floor)
+    # a Treasury yield at or below the growth that never ends puts no limit on the price
+    limit = value("low", floor) if floor > cases["low"]["forever"] + 0.0005 else float("inf")
     after_margin = worth * (1 - margin)
     raw = min(after_margin, limit)
     by = "low case" if limit < after_margin else ("market route" if market is not None and market < cash else "cash route")

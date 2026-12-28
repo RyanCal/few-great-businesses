@@ -67,7 +67,7 @@ def add_company(store, cfg, net, c, scale=None):
 def _body(c, x, p, m, margin, floor=None):
     return {"inputs": {k: v for k, v in x.items() if isinstance(v, (int, float))}, "steps": x.get("lines"),
             "net_steps": x.get("net_lines"), "worth": p.worth, "cash_route": p.cash_route,
-            "market_route": p.market_route, "low_limit": p.low_limit, "margin": margin, "set_by": p.set_by,
+            "market_route": p.market_route, "low_limit": p.low_limit if p.low_limit < 1e9 else None, "margin": margin, "set_by": p.set_by,
             "returns": p.returns, "period_end": m["period_end"], "floor": floor}
 
 
