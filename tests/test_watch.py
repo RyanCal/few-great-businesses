@@ -6,7 +6,7 @@ from unittest import mock
 
 from pricetopay import cli, goals, messages, models, reader, sec, watch
 from pricetopay.sec import Fact
-from tests.world import G, World
+from pricetopay.invented import World
 
 GOOD = {"verdict": "agree", "why": "", "old_steps": [], "new_steps": [], "goals": [], "alarms": [], "summary": "A normal year."}
 
@@ -170,10 +170,15 @@ class Reports(Case):
 class Killed(Case):
     def test_killed_at_any_write_ends_in_the_same_place(self):
         """Stop the program after each single write in turn, start it again, and compare with an undisturbed run."""
+        for scale in (None, SCALE):
+            self.everywhere(scale)
+
+    def everywhere(self, scale):
         def run(stop_after):
-            w = self.world()
-            self.add(w)
-            w.go("2027-02-25")
+            w = Goals.setup(self) if scale else self.world()
+            if not scale:
+                self.add(w)
+            w.go("2027-05-20")
             n = [0]
             real = w.store.run
 
@@ -184,14 +189,14 @@ class Killed(Case):
                 return real(sql, *a)
             w.store.run = run_
             try:
-                self.look(w)
-                self.read(w, yes())
+                self.look(w, scale)
+                self.read(w, yes(), scale)
             except KeyboardInterrupt:
                 pass
             w.store.run = real
             w.at += timedelta(hours=1)
-            self.look(w)
-            self.read(w, yes())
+            self.look(w, scale)
+            self.read(w, yes(), scale)
             prices = [(r["old"], r["new"], r["state"], r["cause"], r["accession"]) for r in w.store.all("SELECT * FROM price ORDER BY id")]
             return prices, self.texts(w), [r["state"] for r in w.store.all("SELECT state FROM job")], n[0]
         good = run(0)
@@ -404,6 +409,7 @@ class Goals(Case):
         for at in ("2027-02-25", "2027-05-20", "2027-08-20", "2027-11-20", "2028-02-25"):
             w.go(at)
             self.look(w, SCALE)
+            self.read(w, yes(), SCALE)
             c = w.store.company("EXMP")
             seen.append((c["status"], goals.points(w.store, c), round(json.loads(w.store.buy("EXMP")["body"])["margin"], 2)))
         self.assertEqual([s[0] for s in seen], ["becoming", "becoming", "great", "great", "becoming"])
@@ -411,8 +417,36 @@ class Goals(Case):
         self.assertEqual(seen[0][2], .4)
         self.assertAlmostEqual(seen[1][2], .08, 1)
         said = "\n".join(self.texts(w))
-        for x in ("has met a goal", "now counts as a great business", "has lost a goal", "back among"):
+        for x in ("Goal met", "now counts as a great business", "Goal lost again", "back among"):
             self.assertIn(x, said)
+
+    def test_smaller_margin_waits_for_a_reader_a_bigger_one_does_not(self):
+        w = self.setup()
+        margins = []
+        for at in ("2027-02-25", "2027-05-20", "2027-08-20", "2027-11-20", "2028-02-25"):
+            w.go(at)
+            self.look(w, SCALE)
+            margins.append(round(json.loads(w.store.buy("EXMP")["body"])["margin"], 2))
+            if at == "2027-11-20":
+                self.read(w, yes(), SCALE)          # all four, oldest first
+                self.assertEqual(w.store.one("SELECT count(*) n FROM job WHERE state='waiting'")["n"], 1)
+                self.read(w, yes(), SCALE)
+                self.assertAlmostEqual(json.loads(w.store.buy("EXMP")["body"])["margin"], .075, 3)
+        self.assertEqual(margins, [.4, .4, .4, .4, .4])
+        self.assertIn("The smaller margin counts once the report has been read", "\n".join(self.texts(w)))
+
+    def test_goal_in_a_held_report_counts_after_reading(self):
+        w = self.setup()
+        from datetime import date
+        w.q[date(2027, 3, 31)]["cfo"] *= .3
+        for at in ("2027-02-25", "2027-05-20"):
+            w.go(at)
+            self.look(w, SCALE)
+        self.assertIsNotNone(w.store.held("EXMP"))
+        self.assertEqual(goals.points(w.store, w.store.company("EXMP")), 40)
+        for _ in range(2):
+            self.read(w, yes(), SCALE)
+        self.assertEqual(goals.points(w.store, w.store.company("EXMP")), 85)
 
     def test_metrics_against_hand_sums(self):
         w = self.world(growth=.02)

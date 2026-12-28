@@ -129,6 +129,12 @@ class Store:
         return self.run("INSERT OR IGNORE INTO message(key,at,text,urgent) VALUES(?,?,?,?)",
                         key, self.stamp, text, int(urgent)).rowcount == 1
 
+    def say_more(self, key, start, text):
+        """Add to a message that hasn't gone out yet. Without one, make a new message that begins with `start`."""
+        if self.run("UPDATE message SET text=text||? WHERE key=? AND sent IS NULL", "\n\n" + text, key).rowcount:
+            return True
+        return self.say(key + ":more", start + "\n\n" + text)
+
     # -- jobs --------------------------------------------------------------------------
 
     def add_job(self, key, kind, ticker, body):

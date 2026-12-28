@@ -1,12 +1,13 @@
-"""An invented company with invented reports, and a clock the tests can move."""
+"""An invented company with invented reports and a clock that can be moved: for the demo and for the tests.
+Nothing in here is a real business, a real price or a real report."""
 import json
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from pricetopay import config, sec
-from pricetopay.sec import Fact, Filing
-from pricetopay.store import Store
+from . import config, sec
+from .sec import Fact, Filing
+from .store import Store
 
 CIK = 1234567
 G = "us-gaap:"
@@ -36,6 +37,7 @@ class World:
         self.cfg = config.load(self.dir / "config.toml")
         self.cfg["readers"] = list(readers)
         self.store = Store(self.cfg["data"] / "watch.db", clock=self.clock)
+        self.store.run("PRAGMA synchronous=OFF")      # an invented world has nothing to lose
         self.said = []
         self.closes = {}
         self.split_list = []
@@ -63,7 +65,7 @@ class World:
 
     def listing(self, net, cik, forms=sec.FORMS, since=None):
         if self.offline:
-            from pricetopay.net import Offline
+            from .net import Offline
             raise Offline("data.sec.gov: timeout")
         now = self.at.strftime("%Y-%m-%dT%H:%M:%S")
         L = [f for f in self.filings() if f.accepted <= now and f.form in forms and (not since or f.filed >= since)]
@@ -137,9 +139,3 @@ class World:
              "market_multiple": None, "margin": {"rule": "none"}, "goals": [], "events": [], "tags": {}}
         c.update(over)
         return json.loads(json.dumps(c))
-
-
-def install(monkey, w):
-    monkey.setattr(sec, "listing", w.listing)
-    monkey.setattr(sec, "figures", w.figures)
-    return w

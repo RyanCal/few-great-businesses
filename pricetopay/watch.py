@@ -32,7 +32,7 @@ class Refused(Exception):
     """A company file that doesn't hold together. The message says what to do."""
 
 
-def add_company(store, cfg, net, c, scale=None):
+def add_company(store, cfg, net, c, scale=None, back=False):
     """Take a company into the watch, or take a changed file. Its published price must follow from its own inputs."""
     for k in ("ticker", "name", "cik", "status", "model", "review", "cases", "why"):
         if k not in c:
@@ -42,18 +42,24 @@ def add_company(store, cfg, net, c, scale=None):
     c.setdefault("splits", [])
     t = c["ticker"]
     want = c["review"]["filing"]["accession"]
+    old = store.company(t)
+    if old and not back:
+        if old["review"]["filing"]["period_end"] > c["review"]["filing"]["period_end"]:
+            raise Refused(f"{t}: the watch already stands on a newer report ({old['review']['filing']['period_end']}) than this file "
+                          f"({c['review']['filing']['period_end']}). Start from data/export/companies/{t}.json, or say --back")
+        known = {s["date"] for s in c["splits"]}
+        c["splits"] += [s for s in old.get("splits", []) if s["date"] not in known]
     fetch_reports(store, net, c, want)
     base = _measure(store, c, want)
     x = models.inputs(c, base, base, _rates(store, c, base, review=True), _rates(store, c, base, review=True))
-    points = goals.points(store, c, scale)
+    points = goals.points(store, c)
     margin = models.margin_of(c, scale, points)
     p = models.price_of(c, x, rate=cfg["yearly_return"], floor=c["review"].get("floor", _floor(store)), margin=margin)
     buy = None if c["status"] == "no-price" else p.buy
     pub = (c.get("published") or {}).get("buy")
-    if pub is not None and buy != pub:
+    if pub is not None and not c["splits"] and buy != pub:
         raise Refused(f"{t}: the file says {money(pub)}, its own inputs give {money(buy)}")
     with store.whole():
-        old = store.company(t)
         store.save_company(c)
         last = store.buy(t)
         if last is None or old is None or old["review"] != c["review"] or last["new"] != buy:
@@ -165,9 +171,18 @@ def work_out(store, cfg, c, accession, scale=None, confirmed=False, floor=None, 
     if cause != "rate" and "fx" in base_rates and abs(now_rates["fx"] / base_rates["fx"] - 1) < FX_STEP:
         now_rates["fx"] = base_rates["fx"]
     x = models.inputs(c, base, m, base_rates, now_rates, confirmed)
-    margin = models.margin_of(c, scale, goals.points(store, c, scale))
+    margin = models.margin_of(c, scale, goals.points(store, c))
+    if not confirmed and (c.get("margin") or {}).get("rule") == "scale":
+        last = store.buy(c["ticker"])          # a smaller margin has to wait until the report is read, a bigger one doesn't
+        margin = max(margin, json.loads(last["body"])["margin"] if last and last["body"] else 0)
     p = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin)
     return x, p, m, base, margin
+
+
+def newest(store, c):
+    """The newest report whose figures are in, or the one the review stands on."""
+    r = store.one("SELECT accession FROM measure WHERE ticker=? ORDER BY period_end DESC LIMIT 1", c["ticker"])
+    return r["accession"] if r else c["review"]["filing"]["accession"]
 
 
 def _floor_in_use(store, c):
@@ -207,7 +222,17 @@ def moved(x, p, last):
                       ("market_base", "the base of the market route")):
         if key in x and key in was and abs(x[key] - was[key]) > 0.004 * max(1, abs(was[key])):
             out.append({"input": key, "say": word, "old": round(was[key], 2), "new": round(x[key], 2)})
+    before = json.loads(last["body"]).get("margin") or 0
+    if abs(p.margin - before) >= 0.0005:
+        out.append({"input": "margin", "say": "safety margin", "old": round(before, 3), "new": round(p.margin, 3)})
     return out
+
+
+def told(change):
+    """The moves of moved() as lines of a message."""
+    def show(x, v):
+        return f"{v:.0%}" if x["input"] == "margin" else money(v)
+    return [f"{x['say'][0].upper() + x['say'][1:]}: {show(x, x['old'])} → {show(x, x['new'])}." for x in change]
 
 
 def process_filing(store, cfg, row, scale=None):
@@ -215,9 +240,9 @@ def process_filing(store, cfg, row, scale=None):
     c = store.company(row["ticker"])
     t, acc = c["ticker"], row["accession"]
     f = sec.Filing(**json.loads(row["body"]))
-    newest = store.one("SELECT accession FROM filing WHERE ticker=? AND facts IS NOT NULL ORDER BY period_end DESC, "
-                       "accepted DESC LIMIT 1", t)
-    if newest and newest["accession"] != acc and f.form.endswith("/A"):
+    top = store.one("SELECT accession FROM filing WHERE ticker=? AND facts IS NOT NULL ORDER BY period_end DESC, "
+                    "accepted DESC LIMIT 1", t)
+    if top and top["accession"] != acc and f.form.endswith("/A"):
         # a correction of an older report: someone has to look, the newest report still stands
         with store.whole():
             _ask_reader(store, cfg, c, f, None, ["the company filed a correction of an older report"])
@@ -244,8 +269,8 @@ def process_filing(store, cfg, row, scale=None):
             _say_price(store, c, f, last, p, change, why)
         _ask_reader(store, cfg, c, f, m, why, change, x, p)
         store.run("UPDATE filing SET state='done', note=? WHERE accession=?", "; ".join(why) or None, acc)
-    if not held and scale:
-        goals.settle(store, cfg, c["ticker"], scale)
+        if not held and scale:
+            goals.settle(store, cfg, t, scale, f"price:{t}:{acc}")
     return "held" if held else "provisional"
 
 
@@ -257,9 +282,7 @@ def _say_price(store, c, f, last, p, change, why):
                        f"{money(old)}.\n\nWhy: {'; '.join(why)}. It gets read first.\n{f.url}")
     elif p.buy != old:
         lines = [f"{c['name']}: buy price {money(old)} → {money(p.buy)}, provisional until the report is read.", ""]
-        for x in change:
-            lines.append(f"{x['say'][0].upper() + x['say'][1:]}: {money(x['old'])} → {money(x['new'])}.")
-        store.say(key, "\n".join(lines + [f"From the {f.form} to {f.period_end}: {f.url}"]))
+        store.say(key, "\n".join(lines + told(change) + [f"From the {f.form} to {f.period_end}: {f.url}"]))
 
 
 def _ask_reader(store, cfg, c, f, m, why, change=(), x=None, p=None):
@@ -431,10 +454,9 @@ def look_at_rates(store, cfg, net):
             fx_moved = abs(now_fx / (body.get("fx") or c["review"].get("fx", now_fx)) - 1) >= FX_STEP
         if abs(floor - used) < FLOOR_STEP and not fx_moved:
             continue
-        newest = store.one("SELECT accession FROM measure WHERE ticker=? ORDER BY period_end DESC LIMIT 1", c["ticker"])
-        acc = newest["accession"] if newest else c["review"]["filing"]["accession"]
+        acc = newest(store, c)
         x, p, m, base, margin = work_out(store, cfg, c, acc, None if c.get("margin", {}).get("rule") != "scale" else
-                                         json.loads(store.mark("scale") or "null"), floor=floor, cause="rate")
+                                         json.loads(store.mark("scale") or "null"), confirmed=last["state"] == "confirmed", floor=floor, cause="rate")
         with store.whole():
             b = _body(c, x, p, m, margin, floor)
             if fx_moved:

@@ -80,7 +80,7 @@ def cmd_add(cfg, store, a):
     for path in a.files:
         for p in sorted(Path(path).glob("*.json")) if Path(path).is_dir() else [Path(path)]:
             try:
-                r = watch.add_company(store, cfg, net, json.loads(p.read_text()), scale)
+                r = watch.add_company(store, cfg, net, json.loads(p.read_text()), scale, a.back)
                 print(f"{p.stem}: buy {watch.money(r.buy)}, set by the {r.set_by}")
             except Exception as e:
                 bad += 1
@@ -178,6 +178,14 @@ def health(cfg, store):
     return out
 
 
+def cmd_demo(cfg, store, a):
+    """Two years of the watch, played with an invented company. Needs no keys, no network, no settings."""
+    from . import demo
+    demo.play()
+    print("\n" + DISCLAIMER)
+    return 0
+
+
 def cmd_check(cfg, store, a):
     """Work every price out again from the stored reports and compare."""
     bad, scale = 0, scale_of(cfg)
@@ -224,7 +232,8 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
-                     ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check)):
+                     ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check),
+                     ("demo", cmd_demo)):
         p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
         p.set_defaults(fn=fn)
         if name == "run":
@@ -234,6 +243,7 @@ def main(argv=None):
         if name == "add":
             p.add_argument("files", nargs="+")
             p.add_argument("--rates", action="store_true", help="fetch the interest rates again first")
+            p.add_argument("--back", action="store_true", help="take a file that stands on an older report than the watch does")
         if name == "history":
             p.add_argument("ticker")
         if name == "jobs":
@@ -241,6 +251,10 @@ def main(argv=None):
             p.add_argument("--answer", help="a file with the reader's JSON answer")
             p.add_argument("--by", default="a person")
     a = ap.parse_args(argv)
+    if a.cmd == "demo":
+        return a.fn(None, None, a)
+    if not Path(a.config).expanduser().exists():
+        ap.error(f"no settings at {a.config}: copy examples/config.toml, or try `demo`, which needs none")
     cfg = config.load(a.config)
     store = Store(cfg["data"] / "watch.db")
     return a.fn(cfg, store, a)

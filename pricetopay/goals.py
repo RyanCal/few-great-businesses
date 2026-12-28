@@ -192,31 +192,39 @@ def points(store, c, scale=None):
     return min(100, c.get("base_points", 0) + sum(g.get("points", 0) for g in c.get("goals", []) if g["id"] in met))
 
 
-def settle(store, cfg, ticker, scale):
-    """After a report: new goal states, then the status, then the margin and the price that follow."""
-    from . import watch
+def settle(store, cfg, ticker, scale, to):
+    """After a report: new goal states, then the status, then the margin and the price that follow.
+
+    Runs inside the change that brought the report in, so a goal and its price can't come apart.
+    What there is to say goes into that report's own message, `to`."""
     c = store.company(ticker)
     if not c.get("goals"):
         return
-    before = points(store, c, scale)
     with store.whole():
-        for g in c["goals"]:
-            old = store.one("SELECT state FROM goal_state WHERE ticker=? AND id=?", ticker, g["id"])
-            old = old["state"] if old else "open"
-            new, note = state_of(store, c, g)
-            store.run("INSERT INTO goal_state VALUES(?,?,?,?,?) ON CONFLICT(ticker,id) DO UPDATE SET state=excluded.state, "
-                      "note=excluded.note, since=CASE WHEN state!=excluded.state THEN excluded.since ELSE since END",
-                      ticker, g["id"], new, store.stamp, note)
-            if new != old and store.mark(f"first:{ticker}") == "done":
-                word = {"met": "has met a goal", "lost": "has lost a goal it had met", "missed": "missed a goal",
-                        "open": "has a goal open again"}[new]
-                n = store.one("SELECT count(*) n FROM goal WHERE ticker=? AND id=?", ticker, g["id"])["n"]
-                store.say(f"goal:{ticker}:{g['id']}:{new}:{n}", f"{c['name']} {word}: {g['say']}.")
-        now_points = points(store, c, scale)
-        moved = _move(store, c, scale, now_points)
-        store.mark(f"first:{ticker}", "done")
-    if (now_points != before or moved) and c.get("margin", {}).get("rule") == "scale" and c["status"] != "no-price":
-        _price_after(store, cfg, store.company(ticker), scale, before, now_points, watch)
+        said = update(store, c, scale)
+        if c.get("margin", {}).get("rule") == "scale" and c["status"] != "no-price":
+            said += _price_after(store, cfg, store.company(ticker), scale)
+        if said:
+            store.say_more(to, f"{c['name']}: a report is in.", "\n".join(said))
+
+
+def update(store, c, scale):
+    """Goal states and status as the reports in the store have them. Returns what there is to say."""
+    ticker, said = c["ticker"], []
+    first = store.mark(f"first:{ticker}") != "done"
+    for g in c.get("goals", []):
+        old = store.one("SELECT state FROM goal_state WHERE ticker=? AND id=?", ticker, g["id"])
+        old = old["state"] if old else "open"
+        new, note = state_of(store, c, g)
+        store.run("INSERT INTO goal_state VALUES(?,?,?,?,?) ON CONFLICT(ticker,id) DO UPDATE SET state=excluded.state, "
+                  "note=excluded.note, since=CASE WHEN state!=excluded.state THEN excluded.since ELSE since END",
+                  ticker, g["id"], new, store.stamp, note)
+        if new != old and not first:
+            word = {"met": "Goal met", "lost": "Goal lost again", "missed": "Goal missed", "open": "Goal open again"}[new]
+            said.append(f"{word}: {g['say']}.")
+    store.mark(f"first:{ticker}", "done")
+    move = _move(store, c, scale, points(store, c))
+    return said + ([move] if move else [])
 
 
 def _move(store, c, scale, pts):
@@ -232,37 +240,38 @@ def _move(store, c, scale, pts):
         good = pts < down["points"] or (down.get("or_must_lost") and any(states.get(i) == "lost" for i in must))
         want, need, word = "becoming", down.get("reports_in_a_row", 1), "down"
     else:
-        return False
+        return ""
     seen = json.loads(store.mark(f"streak:{t}") or '{"word":"","ends":[]}')
     ends = (seen["ends"] if seen["word"] == word else []) if good else []
     if good and last not in ends:
         ends.append(last)
-    store.mark(f"streak:{t}", json.dumps({"word": word, "ends": ends}))
     if len(ends) < need:
-        return False
+        store.mark(f"streak:{t}", json.dumps({"word": word, "ends": ends}))
+        return ""
+    store.mark(f"streak:{t}", json.dumps({"word": "", "ends": []}))
     c["status"] = want
     store.save_company(c)
-    store.mark(f"streak:{t}", json.dumps({"word": "", "ends": []}))
-    store.say(f"status:{t}:{want}:{last}", f"{c['name']} now counts as a great business: its goals are met. "
-              "Its safety margin shrinks with it." if want == "great" else
-              f"{c['name']} is back among the businesses still becoming great: it lost ground on its goals. "
-              "Its safety margin grows again.")
-    return True
+    return ("With that it now counts as a great business." if want == "great" else
+            "With that it is back among the businesses still becoming great.")
 
 
-def _price_after(store, cfg, c, scale, before, pts, watch):
+def _price_after(store, cfg, c, scale):
+    from . import watch
+    from .models import margin_of
     t = c["ticker"]
     last = store.buy(t)
-    if not last or store.held(t):
-        return
-    newest = store.one("SELECT accession FROM measure WHERE ticker=? ORDER BY period_end DESC LIMIT 1", t)
-    acc = newest["accession"] if newest else c["review"]["filing"]["accession"]
-    floor = watch._floor_in_use(store, c)
-    x, p, m, base, margin = watch.work_out(store, cfg, c, acc, scale, floor=floor)
-    old_margin = json.loads(last["body"]).get("margin") if last["body"] else None
-    with store.whole():
-        store.add_price(t, p.buy, p.raw, last["state"], "goal", accession=acc, body=watch._body(c, x, p, m, margin, floor),
-                        moved=[{"input": "margin", "say": "safety margin", "old": old_margin, "new": round(margin, 3)}])
-        if p.buy != last["new"]:
-            store.say(f"margin:{t}:{acc}:{pts}", f"{c['name']}: buy price {watch.money(last['new'])} → {watch.money(p.buy)}. "
-                      f"Its confidence went from {before} to {pts} points of 100, so the safety margin is now {margin:.0%}.")
+    if not last or not last["body"] or store.held(t):
+        return []
+    was = json.loads(last["body"])["margin"]
+    pts = points(store, c)
+    aim = margin_of(c, scale, pts)
+    if abs(aim - was) < 0.0005:
+        return []
+    words = f"Its confidence is now {pts} of 100, which asks for a safety margin of {aim:.0%} instead of {was:.0%}."
+    if aim < was and last["state"] != "confirmed":
+        return [words + " The smaller margin counts once the report has been read."]
+    acc, floor = watch.newest(store, c), watch._floor_in_use(store, c)
+    x, p, m, base, margin = watch.work_out(store, cfg, c, acc, scale, confirmed=last["state"] == "confirmed", floor=floor)
+    store.add_price(t, p.buy, p.raw, last["state"], "goal", accession=acc, body=watch._body(c, x, p, m, margin, floor),
+                    moved=watch.moved(x, p, last))
+    return [words + (f" Buy price {watch.money(last['new'])} → {watch.money(p.buy)}." if p.buy != last["new"] else "")]

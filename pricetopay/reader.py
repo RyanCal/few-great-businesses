@@ -210,7 +210,7 @@ def apply(store, cfg, job, who, answer, dropped, scale=None):
         have = store.one("SELECT body FROM measure WHERE accession=?", acc)
         newer = store.one("SELECT 1 FROM measure WHERE ticker=? AND period_end>?", t, body["report"]["period_end"])
         last, held = store.buy(t), store.held(t)
-        if have is None or newer or c["status"] == "no-price":
+        if have is None or c["status"] == "no-price":
             store.finish_job(job["id"], {"by": who, **answer}, "; ".join(dropped) or None)
             if have is None:
                 store.say(f"letter:{acc}", f"{c['name']}: {answer['summary']}\n{body['report']['url']}\nThe buy price stays at "
@@ -223,13 +223,19 @@ def apply(store, cfg, job, who, answer, dropped, scale=None):
                       f"It needs a proper look.\n{body['report']['url']}")
             done = "unsure"
         else:
-            done = _firm(store, cfg, job, who, c, acc, steps, answer, dropped, last, held, body, scale)
-    if scale and done in ("firm", "noted"):
-        goals.settle(store, cfg, t, scale)
+            said = []
+            if scale and c.get("goals"):
+                # what the figures say about the goals counts now that somebody has read the report
+                store.run("UPDATE goal SET note=NULL WHERE accession=? AND note LIKE 'waits%'", acc)
+                said = goals.update(store, c, scale)
+                c = store.company(t)
+            done = _firm(store, cfg, job, who, c, acc, steps, answer, dropped, last, held, body, scale, said, bool(newer))
+        if done == "noted" and scale and answer["goals"]:
+            goals.settle(store, cfg, t, scale, f"letter:{acc}")
     return done
 
 
-def _firm(store, cfg, job, who, c, acc, steps, answer, dropped, last, held, body, scale):
+def _firm(store, cfg, job, who, c, acc, steps, answer, dropped, last, held, body, scale, said=(), newer=False):
     t = c["ticker"]
     trial = json.loads(json.dumps(c))
     trial["review"]["adjustments"] = steps
@@ -244,13 +250,16 @@ def _firm(store, cfg, job, who, c, acc, steps, answer, dropped, last, held, body
             after_tax = 1 - c["insurer"]["tax"] if c["model"] == "insurer" else 1.0
             x["start"] = x0["start"] + added * after_tax / (m["shares"] / 1e6) * rate
         p = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=margin)
+        # a goal may move the margin; whether the step is too big is judged without that
+        was = (json.loads(last["body"]).get("margin") or 0) if last["body"] else margin
+        like = models.price_of(c, x, rate=cfg["yearly_return"], floor=floor, margin=was)
     except Unclear as e:
         store.finish_job(job["id"], {"by": who, **answer}, "; ".join(dropped) or None)
         store.say(f"unsure:{acc}", f"{c['name']}: the report has been read, but a figure the sum needs is missing ({e}). "
                   f"The buy price stays at {watch.money(last['new'])}.\n{body['report']['url']}")
         return "unsure"
     big = abs(x["start"] / x0["start"] - 1) > cfg["limits"]["start"] if x0["start"] else True
-    far = last["new"] and (not p.buy or abs(p.buy / last["new"] - 1) > 2 * cfg["limits"]["price"])
+    far = last["new"] and (not like.buy or abs(like.buy / last["new"] - 1) > 2 * cfg["limits"]["price"])
     if big or far:
         store.finish_job(job["id"], {"by": who, **answer}, "; ".join(dropped) or None)
         store.say(f"yours:{acc}", f"{c['name']}: after reading, the buy price would go from {watch.money(last['new'])} to "
@@ -271,13 +280,35 @@ def _firm(store, cfg, job, who, c, acc, steps, answer, dropped, last, held, body
                       if c["review"].get("net_adjustments") else {}),
                    **({"fx": rate} if rate != 1.0 else {})}
     store.save_company(c)
+    if newer:
+        store.finish_job(job["id"], {"by": who, **answer}, "; ".join(dropped) or None)
+        return _carry_on(store, cfg, c, scale, last, floor, who, answer, said, f)
     change = watch.moved(x, p, last)
     store.add_price(t, p.buy, p.raw, "confirmed", "reader", accession=acc, moved=change,
                     body=watch._body(c, x, p, m, margin, floor), note=f"read by {who}: {answer['summary']}")
+    lines = "\n".join(watch.told(change) + list(said))
     if p.buy != last["new"]:
         store.say(f"read:{acc}", f"{c['name']}: buy price {watch.money(last['new'])} → {watch.money(p.buy)}, now that the report "
-                                 f"has been read.\n\n{answer['summary']}\n{f['url']}")
+                                 f"has been read.\n\n{answer['summary']}\n{lines + chr(10) if lines else ''}{f['url']}")
+    elif said:
+        store.say(f"read:{acc}", f"{c['name']}: the new report has been read, the buy price stays at {watch.money(p.buy)}.\n\n"
+                                 + "\n".join(said) + f"\n{f['url']}")
     store.finish_job(job["id"], {"by": who, **answer}, "; ".join(dropped) or None)
+    return "firm"
+
+
+def _carry_on(store, cfg, c, scale, last, floor, who, answer, said, f):
+    """The report just read isn't the newest any more: its review stands, and the newest report is counted from there."""
+    t, acc = c["ticker"], watch.newest(store, c)
+    x, p, m, base, margin = watch.work_out(store, cfg, c, acc, scale, floor=floor)
+    why = watch.doubts(cfg, c, m, base, x, p, last)
+    change = watch.moved(x, p, last)
+    store.add_price(t, p.buy, p.raw, "held" if why else "provisional", "reader", accession=acc, moved=change,
+                    body=watch._body(c, x, p, m, margin, floor), note="; ".join(why) or f"{f['period_end']} read by {who}: {answer['summary']}")
+    lines = watch.told(change) + list(said)
+    if not why and (p.buy != last["new"] or said):
+        store.say(f"read:{f['accession']}", f"{c['name']}: buy price {watch.money(last['new'])} → {watch.money(p.buy)}, now that the report to "
+                  f"{f['period_end']} has been read. The newest one still waits.\n\n{answer['summary']}\n" + "\n".join(lines + [f["url"]]))
     return "firm"
 
 
