@@ -143,8 +143,9 @@ class Store:
     # -- jobs --------------------------------------------------------------------------
 
     def add_job(self, key, kind, ticker, body):
-        return self.run("INSERT OR IGNORE INTO job(key,kind,ticker,body,created) VALUES(?,?,?,?,?)",
-                        key, kind, ticker, json.dumps(body, ensure_ascii=False), self.stamp).rowcount == 1
+        return self.run("INSERT INTO job(key,kind,ticker,body,created) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                        "body=excluded.body, created=excluded.created, state='waiting', tries=0, next_try=NULL, finished=NULL, result=NULL, "
+                        "note='asked once more' WHERE state='done'", key, kind, ticker, json.dumps(body, ensure_ascii=False), self.stamp).rowcount == 1
 
     def leave_job(self, job_id, state, result, note=None):
         """'done', or 'owner' when only the owner can settle it. An owner's job stays on the list."""

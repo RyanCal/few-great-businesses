@@ -122,6 +122,8 @@ def fetch_reports(store, net, c, want):
         load += [f for f in yearly[:YEARS] if f not in load]
     for i, f in enumerate(L):
         _save_filing(store, c["ticker"], f, "done" if i >= at else "new")
+        if i < at:               # the file stands on an older report: the newer ones count again from here
+            store.run("UPDATE filing SET state='new' WHERE accession=?", f.accession)
     for f in load:
         _save_filing(store, c["ticker"], f, "done")
         try:

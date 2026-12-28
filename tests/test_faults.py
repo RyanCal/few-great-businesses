@@ -148,6 +148,18 @@ class Corrections(Case):
         self.read(w, yes({**GOOD, "new_steps": [REFUND]}))
         self.assertEqual((w.store.buy("EXMP")["new"], w.store.company("EXMP")["review"]["start"]), (price, 7.0))
 
+    def test_going_back_to_an_older_file_brings_the_newer_reports_back(self):
+        w = self.world()
+        c = w.company()
+        self.add(w)
+        w.go("2027-02-25")
+        self.look(w)
+        self.read(w, yes())
+        watch.add_company(w.store, w.cfg, None, c, back=True)
+        self.look(w)
+        self.assertEqual(json.loads(w.store.buy("EXMP")["body"])["period_end"], "2026-12-31")
+        self.assertEqual(w.store.one("SELECT count(*) n FROM job WHERE state='waiting'")["n"], 1)
+
     def test_late_listed_report_is_not_filed_away(self):
         w = self.world()
         self.add(w)
