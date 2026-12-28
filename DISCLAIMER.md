@@ -12,7 +12,7 @@ Please read this once, slowly. It is written to be understood, not to protect us
 
 **Results on old data prove little.** Whoever sets the assumptions already knows how the old story ended. Never read a replay as a track record.
 
-**An AI may have read the report.** If you switch that on, a language model reads the text of each report and may suggest corrections. Models make mistakes and sound sure while they do. The program checks each quote against the report, refuses large steps and keeps the history, but a wrong reading can still get through. The history tells you which steps came from an AI.
+**An AI may have read the report.** If you switch that on, a language model reads the text of each report and may suggest corrections. Models make mistakes and sound sure while they do. The program checks each quote against the report, refuses large steps and keeps the history, but a wrong reading can still get through. `explain` tells you which steps came from an AI, and from which sentence.
 
 **The data can be wrong or late.** Companies correct their reports. Share prices arrive late or with gaps. The program can stop, and a message can get lost. Silence does not mean that nothing happened.
 

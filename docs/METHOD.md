@@ -46,6 +46,6 @@ To keep the price calm, a new Treasury yield counts only after it has moved a qu
 
 - It can't tell you whether a business is good. You decide that; the program only holds you to what you wrote down.
 - It can't see what isn't in a report: a rival's product, a law being drafted, a founder who has lost interest.
-- Its cases are guesses. Look at the low, the middle and the high case in `status`, not only at the price.
+- Its cases are guesses. `explain` shows what the price would bring in the low, the middle and the high case. Look at all three.
 - Small mistakes in growth or in the starting figure move the price a lot. That's why there's a margin.
 - Banks don't fit, nor do young firms without free cash flow. If you can't put sensible limits on a business ten years out, give it no price.

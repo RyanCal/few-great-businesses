@@ -48,7 +48,10 @@ Keep that folder private. If you make it a private git repository and set `git =
 | Command | What it does |
 | --- | --- |
 | `status` | All companies, their prices, what waits, what's broken |
-| `history TICKER` | Every buy price and why it moved |
+| `explain TICKER` | Where a buy price comes from: the three cases, each step with its source, who read the report, how far each goal is |
+| `history TICKER` | Every buy price it ever had and why it moved |
+| `accept TICKER` | Says yes to a report the watch left to you |
+| `clear TICKER` | Says that a sudden fall was real and no split |
 | `jobs` | Writes the waiting reports as files that anyone can work from |
 | `jobs --id 7 --answer answer.json --by me` | Takes an answer back in |
 | `check` | Works out every price again from the stored reports and compares |
@@ -64,12 +67,12 @@ name = "claude"
 command = ["claude", "-p", "--tools", ""]
 ```
 
-It runs in an empty folder, without your keys in its environment. It is asked once per report, and its answer is checked: every quote must stand in the report, and a step that would move the price too far comes to you instead. The company's report and your notes on that company go to whoever runs the model.
+It runs in an empty folder, without your keys in its environment. It is asked once per report, and again when it can't show the place it quotes. Its answer is checked: every quote must stand in the report and hold the amount, and a step that would move the price too far comes to you instead. The company's report and your notes on that company go to whoever runs the model.
 
 ## For whoever works on it next
 
 - `python3 -m unittest` runs in seconds, without a network. `pricetopay/invented.py` is the invented world the tests live in, with a clock you can move.
-- `sec.py` fetches reports and reads their figures, `figures.py` builds twelve months, `models.py` turns them into inputs, `worth.py` into a price. `watch.py` ties it together, `goals.py` does goals and margins, `reader.py` the queue's questions and answers, `store.py` the database, `cli.py` the commands.
+- `sec.py` fetches reports and reads their figures, `figures.py` builds twelve months, `models.py` turns them into inputs, `worth.py` into a price. `watch.py` ties it together, `goals.py` does goals and margins, `proven.py` holds the nine tests, `checks.py` finds mistakes in files, `reader.py` the queue's questions and answers, `store.py` the database, `cli.py` the commands.
 - One change in the database is written whole or not at all. The tests kill the program after every single write and compare the end with an undisturbed run. Keep it that way.
 - A figure that can't be picked without guessing raises `Unclear`. Never replace that with a guess.
 - Python's standard library only. A new dependency needs a reason that's worth its risk.
