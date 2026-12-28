@@ -62,7 +62,7 @@ class Proven(Case):
 
     def test_a_misspelt_figure_name_is_refused(self):
         w = self.world(at="2026-11-20")
-        with self.assertRaisesRegex(ValueError, "don't know the field `capex`"):
+        with self.assertRaisesRegex(watch.Refused, "don't know the field `capex`"):
             self.add(w, tags={"capex": ["us-gaap:PaymentsToAcquireProductiveAssets"]})
 
     def test_a_price_on_money_under_another_name_waits_for_a_reader(self):
