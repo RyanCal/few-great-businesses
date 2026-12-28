@@ -57,28 +57,44 @@ def _capital(b, back=0):
 
 
 def business_years(b, most=6):
-    """The last business years as the newest yearly report that shows each has them, oldest first."""
+    """The last business years as the newest yearly report that shows each has them, oldest first. A young company's first
+    yearly report also shows a year or two before it: they count too, as far as every figure is there."""
     yearly = [r for r in b.reports if r.filing.annual]
-    ends = sorted({r.end for r in yearly}, reverse=True)[:most]
-    flows = {"sales": "sales", "operating_income": "operating_profit", "pretax_income": "before_tax", "interest": "interest", "tax": "tax",
-             "operating_cash": "operating_cash", "equipment": "equipment", "software": "software", "share_pay": "share_pay",
-             "depreciation": "wear", "deals": "deals"}
-    balances = {"equity": "own_funds", "long_debt": "debt_long", "short_debt": "debt_short", "cash": "cash",
-                "short_investments": "securities_short", "long_investments": "securities_long"}
-    needed = {"sales", "operating_cash", "equipment", "share_pay", "equity", "cash"}
-    out = []
-    for end in reversed(ends):
-        y = {"end": end}
-        for name, key in {**flows, **balances}.items():
-            got = None
-            for last_resort in (False, True):          # the usual name in any report goes before another name in the newest
-                for r in yearly:
-                    got = got or b._get(r, key, last_resort, end=end, **({"days": 365} if name in flows else {}))
-            if got is None and name in needed:
-                raise Unclear(f"no {key.replace('_', ' ')} for the year to {end}")
-            y[name] = got[0] if got else None
-        out.append(y)
-    return out
+    ends = sorted({r.end for r in yearly}, reverse=True)
+    before = {f.end for r in yearly for tag in ("us-gaap:NetCashProvidedByUsedInOperatingActivities", "us-gaap:NetIncomeLoss",
+                                                "ifrs-full:ProfitLoss") for f in r.by_tag.get(tag, ())
+              if not f.dims and f.start and 340 <= f.days <= 385 and all(abs((D(f.end) - D(e)).days) > 60 for e in ends)
+              and f.end < ends[-1]}
+    out = [_business_year(b, yearly, end) for end in ends[:most]]
+    for end in sorted(before, reverse=True)[:most - len(out)]:
+        if (D(out[-1]["end"]) - D(end)).days > 385:
+            break
+        try:
+            out.append(_business_year(b, yearly, end))
+        except Unclear:
+            break
+    return out[::-1]
+
+
+FLOWS_OF_A_YEAR = {"sales": "sales", "operating_income": "operating_profit", "pretax_income": "before_tax", "interest": "interest", "tax": "tax",
+                   "operating_cash": "operating_cash", "equipment": "equipment", "software": "software", "share_pay": "share_pay",
+                   "depreciation": "wear", "deals": "deals"}
+BALANCES_OF_A_YEAR = {"equity": "own_funds", "long_debt": "debt_long", "short_debt": "debt_short", "cash": "cash",
+                      "short_investments": "securities_short", "long_investments": "securities_long"}
+NEEDED = {"sales", "operating_cash", "equipment", "share_pay", "equity", "cash"}
+
+
+def _business_year(b, yearly, end):
+    y = {"end": end}
+    for name, key in {**FLOWS_OF_A_YEAR, **BALANCES_OF_A_YEAR}.items():
+        got = None
+        for last_resort in (False, True):          # the usual name in any report goes before another name in the newest
+            for r in yearly:
+                got = got or b._get(r, key, last_resort, end=end, **({"days": 365} if name in FLOWS_OF_A_YEAR else {}))
+        if got is None and name in NEEDED:
+            raise Unclear(f"no {key.replace('_', ' ')} for the year to {end}")
+        y[name] = got[0] if got else None
+    return y
 
 
 def _proven(b, early=False, test=None):

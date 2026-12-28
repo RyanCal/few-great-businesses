@@ -60,6 +60,24 @@ class Proven(Case):
         years = {y["end"][:4]: y["cash"] for y in goals.business_years(watch.book(w.store, w.store.company("EXMP"), years=True))}
         self.assertEqual(years, {"2021": w.cash, "2022": w.cash, "2023": w.cash, "2024": 9e9, "2025": w.cash, "2026": 9e9})   # the usual name first, from any report
 
+    def test_a_young_companys_first_report_brings_the_year_before_along(self):
+        """Its first yearly report shows two years. The older one counts, and only when its balance sheet is there too."""
+        for whole in (True, False):
+            w = self.world(at="2027-05-20", growth=.02)
+            every = w.filings
+            w.filings = lambda every=every: [f for f in every() if f.period_end >= "2022-12-31"]
+            first = w.filing("2022-12-31").accession
+
+            def older(facts, whole=whole):
+                return facts + [Fact("us-gaap:" + t, None, "2021-12-31", v, "USD") for t, v in (
+                    ("CashAndCashEquivalentsAtCarryingValue", 5e8), ("StockholdersEquity", 3e9)) if whole or t.startswith("Cash")]
+            w.over[first] = older
+            self.add(w, SCALE, period_end="2027-03-31", status="becoming", margin={"rule": "scale"}, base_points=0)
+            years = goals.business_years(watch.book(w.store, w.store.company("EXMP"), years=True))
+            self.assertEqual([y["end"][:4] for y in years], (["2021"] if whole else []) + ["2022", "2023", "2024", "2025", "2026"])
+            if whole:
+                self.assertEqual((years[0]["cash"], years[0]["equity"]), (5e8, 3e9))
+
     def test_a_misspelt_figure_name_is_refused(self):
         w = self.world(at="2026-11-20")
         with self.assertRaisesRegex(watch.Refused, "don't know the field `capex`"):
