@@ -27,7 +27,7 @@ Two doors with the same nine questions.
 
 Return on capital is operating profit after tax over own funds plus debt minus cash and investments. Goodwill stays in, so money overpaid for other companies counts. Money put in is equipment and software above depreciation plus cash paid for companies; at the second door it's the rise in capital when that is larger, which catches deals paid in shares.
 
-A figure that is missing is never a failed test. The company then can't be checked, and the reason says what is missing.
+A figure that is missing is never a failed test. The company then can't be checked, and the reason says what is missing. One exception: equipment, software and share pay count as zero when a report has no line for them under a name the code knows, because many companies really have none. So a few come through that shouldn't. Before a price is made, the reader has to find what is missing.
 
 Your own doors go into `data/screen.json`: the same questions with other limits, another number that has to hold, or one door instead of two. All companies go through again by themselves.
 
@@ -78,9 +78,9 @@ The reader doesn't hand out the verdict. Rules do:
 | One of the first four is a no, or an open question about honesty | good | turned down, asked again after the next yearly report |
 | Two or more | no | turned down, asked again after three yearly reports |
 
-The second reader gets the case and the same papers, and the task to break it. An answer falls only with a quote that shows why. What falls counts as a no, and the rules draw the verdict again. Doubt goes against the company.
+The second reader gets the case and the same papers, and the task to break it. An answer falls only with a quote that shows why. What falls counts as a no, and the rules draw the verdict again. Doubt goes against the company: when the second reader says that the case falls and can't show the place, nothing goes on by itself, and it's left to you.
 
-Banks, lenders, insurers, shells, property and royalty trusts are set aside here without a reading: free cash flow doesn't measure them.
+Banks, lenders, insurers, shells, property and royalty trusts are set aside here without a reading: free cash flow doesn't measure them. So are foreign companies whose shares trade as certificates (ADS), because no figure tells the program how many shares one stands for, and companies that report in a currency for which the European Central Bank gives no rate.
 
 ## Step 5. The price
 
@@ -93,6 +93,10 @@ A real year is never quite normal. So a reader (you, or an AI you check) names e
 - `one-off`: it falls away by itself when its quarter leaves the last twelve months.
 - `every-year`: it stays, and grows with sales.
 - `until-next-report`: it counts for one report only.
+
+Steps that move free cash flow by more than half, or debt of more than three years of it that the code didn't see, are left to you.
+
+When a report has no line for equipment or for share pay under any name the code knows, the reader has to find the amount. If it can't, there is no price.
 
 Whatever part of the step has no name is carried along with sales, and a reader should ask why it is there.
 
@@ -157,7 +161,9 @@ Every day the program goes through the SEC's list of new reports. Each company t
 - **It is on the list:** the watch moves its price. When in two yearly reports running it neither passes the screen nor misses it by one test, it leaves the list, and you get a message.
 - **It is missing from the SEC's list for two weeks:** taken over, or off the exchange. It goes, and you hear about it if it was on your list.
 
-If the SEC's figures don't hold a report yet, it's waited for. If your computer was off for a month, the month is caught up.
+Once a month those in the funnel and on the list go through the screen without a new report too: a company that has stopped reporting leaves the list. A company you put on the list yourself is never taken off; you get a message.
+
+If the SEC's figures don't hold a report yet, it's waited for, two months at the most. If your computer was off for a month, the month is caught up.
 
 ## What this can't do
 
