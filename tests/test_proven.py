@@ -4,9 +4,9 @@ import unittest
 from datetime import date
 from unittest import mock
 
-from pricetopay import goals, watch
-from pricetopay.proven import nine_tests
-from pricetopay.sec import Fact
+from fewgreat import goals, watch
+from fewgreat.proven import nine_tests
+from fewgreat.sec import Fact
 from tests.test_watch import Case, yes
 
 SCALE = {"margin_by_points": [[0, .6], [50, .4], [90, .1], [100, 0]], "move_on": "year",

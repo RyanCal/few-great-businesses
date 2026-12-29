@@ -5,8 +5,8 @@ import unittest
 import urllib.error
 from pathlib import Path
 
-from pricetopay import checks, cli, config
-from pricetopay.net import Gone, Net, Offline
+from fewgreat import checks, cli, config
+from fewgreat.net import Gone, Net, Offline
 
 
 def server(*answers):

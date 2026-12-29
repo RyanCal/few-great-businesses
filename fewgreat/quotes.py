@@ -209,7 +209,7 @@ def main():
     """Alpaca as a program: for keys that come out of a key store into the environment. See Command for what goes in and out."""
     import sys
     from .net import Net
-    want, src = json.load(sys.stdin), Alpaca(Net("price-to-pay"), {})
+    want, src = json.load(sys.stdin), Alpaca(Net("few-great-businesses"), {})
     if "splits" in want:
         print(json.dumps({"splits": src.splits(want["splits"], want["since"], want["until"])}))
     else:

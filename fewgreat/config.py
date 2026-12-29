@@ -63,4 +63,4 @@ def load(path):
 
 def user_agent(c):
     from . import __version__
-    return f"price-to-pay/{__version__} (automated reader of public reports)"
+    return f"few-great-businesses/{__version__} (automated reader of public reports)"

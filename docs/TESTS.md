@@ -9,7 +9,7 @@ You can run the first two yourself. The others need the SEC's data (1.5 GB for t
 | Test | Result |
 |---|---|
 | `python3 -m unittest`: 250 tests with invented companies, 88 of them for the funnel, no network | all pass |
-| `python3 -m pricetopay demo`: 30 invented companies through all seven steps, over sixteen months | runs through in about five seconds; one enters the list because of a new report, one drops out of the queue, one leaves the list |
+| `python3 -m fewgreat demo`: 30 invented companies through all seven steps, over sixteen months | runs through in about five seconds; one enters the list because of a new report, one drops out of the queue, one leaves the list |
 | The real market: 7,930 companies from the SEC's file, read and screened | 6,583 have yearly figures; about seven minutes. 562 pass a door, 283 miss by one test, 2,470 fail, 4,615 can't be checked. Every one has its reason |
 | The same screen against our own earlier one, made with other code: 3,500 companies, 198 names | 191 of the 198 come out again, 7 don't, 5 are new. Each of the 12 was followed to its cause, and each time it was a mistake of the *old* code: dollars and yuan mixed, own funds or money under a name it didn't know, a wrong date |
 | The figures a price starts from, worked out by code alone, against 35 companies we had worked through by hand | half are within 2%, 28 of 35 within 10%. The others need what only a reader can find, or are companies we never made a price for |
@@ -53,7 +53,7 @@ All are fixed, with a test for each. There will be others: the funnel is younger
 
 | Test | Result |
 |---|---|
-| `python3 -m pricetopay demo --watch`: two years of one invented company | runs through |
+| `python3 -m fewgreat demo --watch`: two years of one invented company | runs through |
 | 26 real companies, their reports since 2018, one after the other as if they had just come out | 769 of 769 taken as the right report, in the right order |
 | The same 26 companies, prices worked out by hand and by a second program beforehand | all 26 come out the same |
 | 8,986 figures behind those reports, traced back | every one stands in the data file of the report it is said to come from, with the same dates and amount; every twelve months add up to twelve months; the 60 names they stand under were read through one by one |

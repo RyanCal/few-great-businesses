@@ -1,4 +1,4 @@
-"""The commands: `python3 -m pricetopay --help`."""
+"""The commands: `python3 -m fewgreat --help`."""
 import argparse
 import csv
 import fcntl
@@ -558,7 +558,7 @@ def export(cfg, store):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pricetopay", description=__doc__, epilog=DISCLAIMER)
+    ap = argparse.ArgumentParser(prog="fewgreat", description=__doc__, epilog=DISCLAIMER)
     ap.add_argument("--config", default="config.toml")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)

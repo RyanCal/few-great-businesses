@@ -6,10 +6,10 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
-from pricetopay import checks, cli, config, demo, funnel, market, quotes, reader, research, screen, watch
-from pricetopay.invented_sec import SEC, Firm, Prices
-from pricetopay.net import Gone, Net, Offline
-from pricetopay.store import Store
+from fewgreat import checks, cli, config, demo, funnel, market, quotes, reader, research, screen, watch
+from fewgreat.invented_sec import SEC, Firm, Prices
+from fewgreat.net import Gone, Net, Offline
+from fewgreat.store import Store
 
 TODAY = "2026-12-01"
 
@@ -231,7 +231,7 @@ class Whole(unittest.TestCase):
         mine = {k: v for k, v in w.store.company("QFEN").items() if k not in ("splits", "taken_in")}
         mine.update(margin={"rule": "fixed", "value": .3}, notes="mine", base_points=10)
         v = world("QFEN")
-        from pricetopay import watch
+        from fewgreat import watch
         watch.add_company(v.store, v.cfg, v.sec, mine, v.scale)
         before = v.store.company("QFEN")
         begin(v)

@@ -6,8 +6,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
-from pricetopay import checks, cli, config, goals, messages, models, quotes, reader, watch
-from pricetopay.sec import Fact, Filing
+from fewgreat import checks, cli, config, goals, messages, models, quotes, reader, watch
+from fewgreat.sec import Fact, Filing
 from tests.test_watch import GOOD, Case, nobody, yes
 
 REFUND = {"name": "refund of duties", "millions": -40, "kind": "one-off", "quarter_end": "2026-12-31", "quote": "a one-time refund of duties of $40 million"}
@@ -105,7 +105,7 @@ class Corrections(Case):
         self.assertLess(fixed["raw"], first * .95)
         for i in range(60):
             w.store.run("INSERT OR REPLACE INTO rate VALUES('treasury_10y',?,4.9,'t')", (w.at.date() - timedelta(days=i)).isoformat())
-        with mock.patch("pricetopay.rates.fetch", return_value=0):
+        with mock.patch("fewgreat.rates.fetch", return_value=0):
             watch.look_at_rates(w.store, w.cfg, None)
         self.assertAlmostEqual(w.store.buy("EXMP")["raw"], fixed["raw"], 1)
 
@@ -166,7 +166,7 @@ class Corrections(Case):
         w.go("2027-05-20")
         f = w.filing("2026-12-31")
         real = w.listing
-        with mock.patch("pricetopay.sec.listing", lambda *a, **k: [x for x in real(*a, **k) if x.accession != f.accession]):
+        with mock.patch("fewgreat.sec.listing", lambda *a, **k: [x for x in real(*a, **k) if x.accession != f.accession]):
             self.look(w)
         self.look(w)
         self.assertIsNotNone(w.store.one("SELECT 1 FROM job WHERE key=?", "read:" + f.accession))
@@ -324,11 +324,11 @@ class Alone(Case):
                 raise ZeroDivisionError("odd")
             return real(net, cik, *a, **k)
         w.go("2027-02-25")
-        with mock.patch("pricetopay.sec.listing", listing):
+        with mock.patch("fewgreat.sec.listing", listing):
             n, trouble = self.look(w)
         self.assertEqual((n, len(trouble)), (1, 1))
         w.at += timedelta(days=3)
-        with mock.patch("pricetopay.sec.listing", listing):
+        with mock.patch("fewgreat.sec.listing", listing):
             self.look(w)
         self.assertTrue(any("AAA" in t and "EXMP" not in t for t in cli.health(w.cfg, w.store)))
 
@@ -434,13 +434,13 @@ class Files(Case):
         r = subprocess.run(["bash", str(here / "ops/install.sh"), str(odd / "config.toml")], capture_output=True, text=True,
                            env={"HOME": str(home), "PATH": f"{home}/bin:/usr/bin:/bin"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        unit = (home / ".config/systemd/user/price-to-pay-run.service").read_text()
+        unit = (home / ".config/systemd/user/few-great-businesses-run.service").read_text()
         self.assertIn(f'"{odd}/config.toml"', unit)
 
 
 def w_buy(w):
     c = w.company()
-    from pricetopay.worth import price
+    from fewgreat.worth import price
     return price({"start": c["review"]["start"], "net": c["review"]["net"]}, c["cases"], rate=.09, floor=c["review"]["floor"], step=1).buy
 
 
@@ -449,7 +449,7 @@ class Keys(unittest.TestCase):
         import http.server
         import threading
 
-        from pricetopay.net import Net, Offline
+        from fewgreat.net import Net, Offline
         seen = []
 
         class H(http.server.BaseHTTPRequestHandler):

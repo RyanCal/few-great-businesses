@@ -4,8 +4,8 @@ import unittest
 from datetime import date, timedelta
 from unittest import mock
 
-from pricetopay import goals, reader, watch
-from pricetopay.sec import Filing
+from fewgreat import goals, reader, watch
+from fewgreat.sec import Filing
 from tests import test_faults2 as two
 from tests.test_faults import REFUND
 from tests.test_watch import GOOD, SCALE, Case, yes
@@ -166,7 +166,7 @@ class Third(Case):
         euro(1.0)
         real = w.figures
         w.figures = lambda net, f: ([type(x)(x.tag, x.start, x.end, x.value, "EUR" if x.unit == "USD" else x.unit) for x in real(net, f)[0]], real(net, f)[1])
-        with mock.patch("pricetopay.sec.figures", w.figures):
+        with mock.patch("fewgreat.sec.figures", w.figures):
             self.add(w, SCALE, status="becoming", margin={"rule": "scale"}, base_points=60, report_currency="EUR")
         euro(.85)
         self.yield_(w, 4.5)
@@ -213,10 +213,10 @@ class Third(Case):
         self.add(w)
         real = w.figures
         w.go("2027-02-20")
-        with mock.patch("pricetopay.sec.figures", side_effect=LookupError("no data file")):
+        with mock.patch("fewgreat.sec.figures", side_effect=LookupError("no data file")):
             self.look(w)
         self.assertEqual(w.store.one("SELECT count(*) n FROM job")["n"], 0)
-        with mock.patch("pricetopay.sec.figures", real):
+        with mock.patch("fewgreat.sec.figures", real):
             self.look(w)
         self.assertEqual(self.b(w)["state"], "provisional")
 
@@ -230,7 +230,7 @@ class Third(Case):
             if f.accession == broken:
                 raise ValueError("not well-formed")
             return real(net, f)
-        with mock.patch("pricetopay.sec.figures", figures):
+        with mock.patch("fewgreat.sec.figures", figures):
             self.assertEqual(self.look(w)[1], [])
         self.assertEqual(w.store.one("SELECT count(*) n FROM filing WHERE state='new'")["n"], 0)
         self.assertIn("without figures that I can read", "\n".join(self.texts(w)))
@@ -322,7 +322,7 @@ class NoPrice(Case):
 
 class NewInTheWatch(Case):
     def test_company_just_taken_in_is_not_called_silent(self):
-        from pricetopay import cli
+        from fewgreat import cli
         w = self.world()
         self.add(w)
         w.store.tried("rates", True)
@@ -334,7 +334,7 @@ class NewInTheWatch(Case):
 
 class DebtTwice(unittest.TestCase):
     def test_net_debt_without_a_word_on_interest_gets_a_hint(self):
-        from pricetopay.checks import debt_twice
+        from fewgreat.checks import debt_twice
         c = {"model": "free-cash-flow", "review": {"start": 5, "net": -3, "adjustments": [{"name": "tariff refund", "millions": -3}]}}
         self.assertIn("counts twice", debt_twice(c))
         c["review"]["adjustments"].append({"name": "interest paid, after tax", "millions": 10})

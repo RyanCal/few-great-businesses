@@ -6,8 +6,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pricetopay import checks, cli, config, quotes, watch
-from pricetopay.net import Offline
+from fewgreat import checks, cli, config, quotes, watch
+from fewgreat.net import Offline
 from tests.test_watch import Case
 
 NOW = datetime(2026, 12, 28, 16, tzinfo=timezone.utc)

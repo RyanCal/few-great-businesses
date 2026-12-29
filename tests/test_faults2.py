@@ -4,8 +4,8 @@ import unittest
 from datetime import date, timedelta
 from unittest import mock
 
-from pricetopay import cli, goals, reader, watch
-from pricetopay.sec import Fact, Filing
+from fewgreat import cli, goals, reader, watch
+from fewgreat.sec import Fact, Filing
 from tests.test_faults import REFUND, Corrections
 from tests.test_watch import GOOD, SCALE, Case, yes
 
@@ -26,7 +26,7 @@ class More(Case):
     def yield_(self, w, pct):
         for i in range(60):
             w.store.run("INSERT OR REPLACE INTO rate VALUES('treasury_10y',?,?,'t')", (w.at.date() - timedelta(days=i)).isoformat(), pct)
-        with mock.patch("pricetopay.rates.fetch", return_value=0):
+        with mock.patch("fewgreat.rates.fetch", return_value=0):
             watch.look_at_rates(w.store, w.cfg, None)
 
     def test_an_amendment_without_figures_confirms_nothing(self):
@@ -117,7 +117,7 @@ class More(Case):
         self.add(w)
         w.go("2027-05-20")
         real, late = w.listing, w.filing("2026-12-31").accession
-        with mock.patch("pricetopay.sec.listing", lambda *a, **k: [x for x in real(*a, **k) if x.accession != late]):
+        with mock.patch("fewgreat.sec.listing", lambda *a, **k: [x for x in real(*a, **k) if x.accession != late]):
             self.look(w)
         self.look(w)
         self.assertEqual(reader.accept(w.store, w.cfg, "EXMP", "me"), "firm")
@@ -129,7 +129,7 @@ class More(Case):
         self.add(w)
         w.go("2027-11-20")
         real, late = w.listing, w.filing("2027-06-30").accession
-        with mock.patch("pricetopay.sec.listing", lambda *a, **k: [x for x in real(*a, **k) if x.accession != late]):
+        with mock.patch("fewgreat.sec.listing", lambda *a, **k: [x for x in real(*a, **k) if x.accession != late]):
             self.look(w)
             self.assertEqual(reader.accept(w.store, w.cfg, "EXMP", "me"), "firm")
         self.look(w)
@@ -199,7 +199,7 @@ class Letters(Case):
 
             def get(self, url):
                 return pages[url.rsplit("/", 1)[1]]
-        with mock.patch("pricetopay.sec.listing", lambda net, cik, forms=(), since=None: new + (real(net, cik, forms, since) if "6-K" not in forms else [])):
+        with mock.patch("fewgreat.sec.listing", lambda net, cik, forms=(), since=None: new + (real(net, cik, forms, since) if "6-K" not in forms else [])):
             self.assertEqual(watch.look_for_reports(w.store, w.cfg, Net()), (0, []))
         jobs = w.store.all("SELECT * FROM job")
         self.assertEqual(len(jobs), 1)

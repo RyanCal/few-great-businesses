@@ -5,9 +5,9 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from pricetopay import cli, config, goals, messages, models, reader, sec, watch
-from pricetopay.sec import Fact
-from pricetopay.invented import World
+from fewgreat import cli, config, goals, messages, models, reader, sec, watch
+from fewgreat.sec import Fact
+from fewgreat.invented import World
 
 GOOD = {"verdict": "agree", "why": "", "old_steps": [], "new_steps": [], "goals": [], "alarms": [], "summary": "A normal year."}
 
@@ -396,7 +396,7 @@ class Rates(Case):
             w.at += timedelta(days=60)
             for i in range(40):
                 w.store.run("INSERT OR REPLACE INTO rate VALUES('treasury_10y',?,?,'t')", (w.at.date() - timedelta(days=i)).isoformat(), pct)
-            with mock.patch("pricetopay.rates.fetch", return_value=0):
+            with mock.patch("fewgreat.rates.fetch", return_value=0):
                 _, changed = watch.look_at_rates(w.store, w.cfg, None)
             self.assertEqual(len(changed), moves)
         self.assertLess(w.store.buy("EXMP")["new"], first)
@@ -553,7 +553,7 @@ class Messages(Case):
             w.store.tried(n, True)
         self.assertEqual(cli.health(w.cfg, w.store), [])
         w.at += timedelta(days=6)
-        with mock.patch("pricetopay.messages.sender", return_value=w.send):
+        with mock.patch("fewgreat.messages.sender", return_value=w.send):
             for _ in range(3):
                 cli.cmd_health(w.cfg, w.store, None)
             self.assertEqual(len(w.said), 1)

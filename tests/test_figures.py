@@ -1,6 +1,6 @@
 import unittest
 
-from pricetopay.figures import _rounded
+from fewgreat.figures import _rounded
 
 
 class Rounded(unittest.TestCase):

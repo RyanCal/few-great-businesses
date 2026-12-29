@@ -1,6 +1,6 @@
 # The files: a company, its goals, the scale, the doors of the screen
 
-One JSON file per company, named TICKER.json. `python3 -m pricetopay add FILE` takes it in; the program works the price out itself. `scale.json` and, if you want your own, `screen.json` lie in the data folder. The funnel writes company files itself; this page is for reading them, and for writing one by hand.
+One JSON file per company, named TICKER.json. `python3 -m fewgreat add FILE` takes it in; the program works the price out itself. `scale.json` and, if you want your own, `screen.json` lie in the data folder. The funnel writes company files itself; this page is for reading them, and for writing one by hand.
 
 Money per share is in the price's currency. Shares of one are fractions (0.10 is 10%). Dates are YYYY-MM-DD. Every figure says which filing it comes from. "Free cash flow" always means operating cash minus equipment minus software minus share pay.
 
@@ -104,7 +104,7 @@ Metrics the code computes, from filings only:
 | `share_pay_to_sales`, `equipment_to_sales`, `research_to_sales` | |
 | `net_debt_to_fcf` | negative when it has more cash than debt |
 | `proven_tests_met` | how many of the nine tests of a proven business hold, 0 to 9. Yearly reports only |
-| `proven_test_1` ... `proven_test_9` | one test, 1 or 0, in the order of the list in `pricetopay/proven.py`. Yearly reports only |
+| `proven_test_1` ... `proven_test_9` | one test, 1 or 0, in the order of the list in `fewgreat/proven.py`. Yearly reports only |
 | `tag:us-gaap:SomeName` | any single reported figure, when nothing above fits |
 
 ## scale.json
@@ -142,7 +142,7 @@ A goal met on figures that are still held as doubtful counts only after a reader
 
 ## screen.json
 
-The doors of the screen. Without this file the two in `pricetopay/screen.py` count, and [METHOD.md](METHOD.md) explains them. With it, yours replace both. When the file changes, every company goes through again by itself.
+The doors of the screen. Without this file the two in `fewgreat/screen.py` count, and [METHOD.md](METHOD.md) explains them. With it, yours replace both. When the file changes, every company goes through again by itself.
 
 ```json
 [
@@ -174,6 +174,6 @@ The doors of the screen. Without this file the two in `pricetopay/screen.py` cou
 
 Prices are the ones of that day, not adjusted for later splits. The running day may hold the latest price. If the program fails, only that is written down, never what it printed, because that could hold a key.
 
-`python3 -m pricetopay.quotes` is such a program for Alpaca: it takes `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` from its environment, for keys that come out of a key store.
+`python3 -m fewgreat.quotes` is such a program for Alpaca: it takes `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` from its environment, for keys that come out of a key store.
 
 With `[prices.second]` a second source runs beside the first. A price counts when both say about the same (`agree`, 3% if you don't set it), or when only one of them has it. The newer day wins. Where they differ, the price waits, and the daily self-check tells you when that goes on.

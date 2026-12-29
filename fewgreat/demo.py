@@ -1,4 +1,4 @@
-"""`python3 -m pricetopay demo`: the whole funnel on an invented market, from the SEC's list to a share that reaches its price.
+"""`python3 -m fewgreat demo`: the whole funnel on an invented market, from the SEC's list to a share that reaches its price.
 `demo --watch` plays only the watch: two years with one company, with goals, a margin that moves, and an AI that is switched off."""
 import json
 import tempfile

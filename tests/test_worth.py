@@ -1,6 +1,6 @@
 import unittest
 
-from pricetopay.worth import heavy_value, present_value, price, round_to
+from fewgreat.worth import heavy_value, present_value, price, round_to
 
 CASES = {"low": {"g1": .03, "g2": .03, "forever": .025, "lost": .25}, "middle": {"g1": .07, "g2": .05, "forever": .03},
          "high": {"g1": .09, "g2": .07, "forever": .035}}

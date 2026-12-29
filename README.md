@@ -1,4 +1,4 @@
-# Price to Pay
+# Few Great Businesses
 
 A research funnel for people who look for great businesses to own for many years. It starts with every company that reports to the SEC, about 7,900 of them, narrows them down to a short list, works out for each the most it would pay, and starts again at the top whenever new reports come in.
 
@@ -28,8 +28,8 @@ You need Python 3.11 or newer, on Linux or a Mac (on Windows, inside WSL). Nothi
 
 ```
 git clone <this repository>
-cd price-to-pay
-python3 -m pricetopay demo
+cd few-great-businesses
+python3 -m fewgreat demo
 ```
 
 You see an invented market of 30 companies go through all seven steps: six pass the screen, a reader turns one down, a second reader overturns another, and two get a price. Then the reader's limit is reached, a year's reports come in, a company that had missed by one test moves onto the list, another falls out of the queue, and one leaves the list. The SEC and the reader in it are invented too; everything in between is the real code.
@@ -39,7 +39,7 @@ You see an invented market of 30 companies go through all seven steps: six pass 
 1. Copy `examples/config.toml` to a private folder of your own and fill it in. Put your own mail address in `contact`; nothing runs without it. The SEC asks automated programs to say who runs them. The address goes to the SEC and nowhere else.
 2. Name a reader, if you have one: any command that takes a question on its input and prints an answer (see below). Without one, steps 3 to 5 wait for you.
 3. Get share prices: a free [Alpaca](https://alpaca.markets) account (you agree to its terms yourself), its two keys in a file only you can read, and the path of that file in the config. A CSV you fill by hand works too, or a small program of your own for any other broker ([FORMAT.md](docs/FORMAT.md)).
-4. **`python3 -m pricetopay --config my/config.toml start`**
+4. **`python3 -m fewgreat --config my/config.toml start`**
 
 That one command does steps 1 and 2 (a download of about 1.5 GB, once, then a few minutes), lets the reader begin with the companies that pass most of their tests, and shows the funnel. Stop it whenever you like: the same command goes on where it was.
 
