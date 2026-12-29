@@ -44,6 +44,10 @@ class Blind(Exception):
     """The figures don't allow an answer. The message says which one is missing."""
 
 
+class Old(Blind):
+    """It has stopped reporting."""
+
+
 def doors(folder=None):
     p = folder / "screen.json" if folder else None
     if p is None or not p.exists():
@@ -87,11 +91,11 @@ def _ends(y, today, least, most):
     if not ends:
         raise Blind("it reports no yearly sales or no operating cash flow, like most banks, funds and shells")
     if ends[-1] < (D(today) - timedelta(days=570)).isoformat():
-        raise Blind(f"its last yearly report is from {ends[-1]}")
+        raise Old(f"its last yearly report is from {ends[-1]}")
     if len(ends) < least:
         raise Blind(f"it has reported {len(ends)} full year{'s' if len(ends) != 1 else ''}, and this takes {least}")
-    if int(ends[-1][:4]) - int(ends[0][:4]) > len(ends):
-        raise Blind("there are gaps between its yearly reports")
+    if any((D(b) - D(a)).days > 470 for a, b in zip(ends, ends[1:])):
+        raise Blind("a year is missing between its yearly reports")         # a new end of the business year may leave up to 15 months
     return ends
 
 
@@ -109,16 +113,20 @@ def ten_years(y, today):
         op, pre = a.get("operating_income"), a.get("pretax_income")
         if op is None and pre is not None:
             op = pre + g(a, "interest")
-        rate = min(max(g(a, "tax") / pre, 0), .35) if pre and pre > 0 else .21
+        rate = min(max(a["tax"] / pre, 0), .35) if pre and pre > 0 and a.get("tax") is not None else .21
         A.append({"op": op, "after_tax": None if op is None else op * (1 - rate), "sales": g(a, "sales"),
                   "fcf": a["operating_cash"] - g(a, "equipment") - g(a, "software") - g(a, "share_pay"),
-                  "capital": g(a, "equity") + g(a, "long_debt") + g(a, "short_debt") - g(a, "cash") - g(a, "short_investments") - g(a, "long_investments"),
+                  "capital": None if a.get("equity") is None else a["equity"] + g(a, "long_debt") + g(a, "short_debt")
+                  - g(a, "cash") - g(a, "short_investments") - g(a, "long_investments"),
                   "put_in": g(a, "equipment") + g(a, "software") - g(a, "depreciation") + g(a, "deals")})
     if any(a["after_tax"] is None for a in A[-6:]):
         raise Blind("it reports neither an operating profit nor a profit before tax")
     n, known = len(A) - 1, [a for a in A if a["after_tax"] is not None]
+    funded = [a for a in known if a["capital"] is not None]
+    if A[-1]["capital"] is None or len(funded) < 6:
+        raise Blind("it doesn't report its own funds in every year")
     # hardly any capital in the business: the return on it has no upper limit
-    returns = [9.99 if a["capital"] <= .02 * a["sales"] and a["after_tax"] > 0 else a["after_tax"] / a["capital"] if a["capital"] > 0 else -1 for a in known]
+    returns = [9.99 if a["capital"] <= .02 * a["sales"] and a["after_tax"] > 0 else a["after_tax"] / a["capital"] if a["capital"] > 0 else -1 for a in funded]
     margins = [a["op"] / a["sales"] for a in known if a["sales"] > 0]
     first, last = sum(a["fcf"] for a in A[:3]) / 3, sum(a["fcf"] for a in A[-3:]) / 3
     rise, money = known[-1]["after_tax"] - known[0]["after_tax"], sum(a["put_in"] for a in known[1:-1])
@@ -136,9 +144,10 @@ def ten_years(y, today):
 
 
 def net_debt(y, since=""):
+    """From the newest balance. A line last seen before `since` is gone: paid back, or sold."""
     def v(k):
         x = y["latest"].get(k)
-        return (x[1] or 0) if x and (k != "short_investments" or x[0] >= since) else 0
+        return (x[1] or 0) if x and x[0] >= since else 0
     return v("long_debt") + v("short_debt") - v("cash") - v("short_investments")
 
 
@@ -161,7 +170,7 @@ SUMS = {"ten years": ten_years, "six years": six_years}
 
 def show(t, v):
     if v is None:
-        return "none"
+        return {"debt": "no free cash flow to pay it from", "margin-held": "no margin in the middle year"}.get(t["id"], "no free cash flow to grow from")
     if t.get("as") == "%":
         return "no limit" if v >= 9.9 else f"{v:.0%}"
     return f"{v:.0f}" if v == round(v) else f"{v:.1f}"
@@ -175,7 +184,7 @@ def ask(door, y, today):
         if sales < door.get("sales_from", 0):
             raise Blind(f"it sells for {sales / 1e6:,.0f} million a year, and this door starts at {door['sales_from'] / 1e6:,.0f}")
     except Blind as e:
-        return {"door": door["id"], "result": UNKNOWN, "reason": str(e), "held": 0, "tests": [], "ends": []}
+        return {"door": door["id"], "result": UNKNOWN, "reason": str(e), "held": 0, "tests": [], "ends": [], "old": isinstance(e, Old)}
     tests = []
     for t in door["tests"]:
         v = values[t["id"]]

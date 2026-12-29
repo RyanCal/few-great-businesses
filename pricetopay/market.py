@@ -24,7 +24,7 @@ TICKERS = "https://www.sec.gov/files/company_tickers.json"
 DAYS = "https://www.sec.gov/Archives/edgar/daily-index"
 ANNUAL = ("10-K", "10-K/A", "20-F", "40-F", "20-F/A", "40-F/A", "10-KT")
 QUARTER = ("10-Q", "10-Q/A", "10-QT")
-WAIT_DAYS = 6               # how long a report may be missing from the SEC's figures before the company is looked at without it
+WAIT_DAYS = 60              # how long a report may be missing from the SEC's figures before the company is looked at without it
 
 # What the companies call things. The first name that is there counts; for sales it is the largest, because
 # some report a part of their sales under the usual name.
@@ -54,7 +54,8 @@ FLOWS = {
     "shares": ["WeightedAverageNumberOfDilutedSharesOutstanding", "AdjustedWeightedAverageShares"],
 }
 BALANCES = {
-    "equity": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "EquityAttributableToOwnersOfParent"],
+    "equity": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "EquityAttributableToOwnersOfParent",
+               "Equity", "PartnersCapital", "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest", "MembersEquity"],
     "long_debt": ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebt", "LongtermBorrowings"],
     "short_debt": ["LongTermDebtCurrent", "DebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent", "ShortTermBorrowings"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsAndShortTermInvestments", "CashAndCashEquivalents"],
@@ -67,16 +68,29 @@ LAST_RESORT = {"cash": ["CashCashEquivalentsRestrictedCashAndRestrictedCashEquiv
 
 # -- from everything a company ever tagged to a few yearly figures --------------------------------------------------
 
-def _named(j, tags, shares=False):
-    """(tag, unit, facts) for each of the names the company uses, in dollars where there are any."""
+def _money(j):
+    """The money a company reports in: that of its sales in the newest year. Some add a column in dollars for one year."""
+    seen = {}
+    for family in ("us-gaap", "ifrs-full"):
+        for t in FLOWS["sales"] + FLOWS["operating_cash"]:
+            for u, facts in (j["facts"].get(family, {}).get(t, {}).get("units") or {}).items():
+                ends = {f["end"] for f in facts if f["form"] in ANNUAL and "start" in f}
+                if len(u) == 3 and ends:
+                    seen.setdefault(u, set()).update(ends)
+    if not seen:
+        return "USD"
+    newest = max(max(e) for e in seen.values())
+    return max((u for u in seen if max(seen[u]) == newest), key=lambda u: (len(seen[u]), u == "USD"))
+
+
+def _named(j, tags, unit):
+    """(tag, facts) for each of the names the company uses, in one unit only."""
     for family in ("us-gaap", "ifrs-full"):
         have = j["facts"].get(family, {})
         for t in tags:
-            units = have.get(t, {}).get("units") or {}
-            fit = [u for u in units if (u == "shares" if shares else len(u) == 3)]
-            if fit:
-                u = "USD" if "USD" in fit else max(fit, key=lambda u: len(units[u]))
-                yield t, u, units[u]
+            facts = (have.get(t, {}).get("units") or {}).get(unit)
+            if facts:
+                yield t, facts
 
 
 def _days(f):
@@ -86,10 +100,10 @@ def _days(f):
 def yearly(j):
     """The figures the screen needs out of the SEC's file on one company: by business year, for the last twelve months, and
     the newest balance. A figure that was corrected later counts as corrected."""
-    years, ttm, ttm_end, latest, currency = {}, {}, None, {}, None
+    years, ttm, ttm_end, latest, currency = {}, {}, None, {}, _money(j)
     for key, tags in FLOWS.items():
         best, running = {}, []
-        for tag, unit, facts in _named(j, tags, key == "shares"):
+        for tag, facts in _named(j, tags, "shares" if key == "shares" else currency):
             mine = {}
             for f in facts:
                 if "start" not in f:
@@ -102,8 +116,6 @@ def yearly(j):
             for end, x in mine.items():
                 if end not in best or (key == "sales" and x[0] > best[end][0]):
                     best[end] = x
-            if key != "shares" and currency is None and mine:
-                currency = unit
         for end, x in best.items():
             years.setdefault(end, {})[key] = x[0]
             if key == "shares":
@@ -116,7 +128,7 @@ def yearly(j):
         best, newest = {}, None
         for names in (tags, LAST_RESORT.get(key, [])):
             found = {}
-            for tag, unit, facts in _named(j, names):
+            for tag, facts in _named(j, names, currency):
                 mine, last = {}, None
                 for f in facts:
                     if f["form"] in ANNUAL and (f["end"] not in mine or f["filed"] >= mine[f["end"]][1]):
@@ -135,7 +147,7 @@ def yearly(j):
         if newest:
             latest[key] = newest
     out = {end: y for end, y in years.items() if "sales" in y and "operating_cash" in y}
-    return {"name": j.get("entityName"), "currency": currency or "USD", "years": dict(sorted(out.items())),
+    return {"name": j.get("entityName"), "currency": currency, "years": dict(sorted(out.items())),
             "ttm": ttm, "ttm_end": ttm_end, "latest": latest}
 
 
@@ -167,7 +179,7 @@ def reports_in(j):
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS company(cik INTEGER PRIMARY KEY, ticker TEXT NOT NULL, name TEXT, size INTEGER, seen TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS figures(cik INTEGER PRIMARY KEY, body BLOB, why TEXT, loaded TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS todo(cik INTEGER, accession TEXT, form TEXT, filed TEXT, tries INTEGER NOT NULL DEFAULT 0,
+CREATE TABLE IF NOT EXISTS todo(cik INTEGER, accession TEXT, form TEXT, filed TEXT, tries INTEGER NOT NULL DEFAULT 0, next TEXT,
   PRIMARY KEY(cik, accession));
 CREATE TABLE IF NOT EXISTS day(day TEXT PRIMARY KEY, reports INTEGER, seen TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mark(name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -287,8 +299,7 @@ class Market:
                 found = filers(net.get(f"{folder}/{name}").decode("latin-1"))
                 self.db.execute("BEGIN IMMEDIATE")
                 try:
-                    self.db.executemany("INSERT OR IGNORE INTO todo(cik,accession,form,filed) SELECT ?,?,?,? "
-                                        "WHERE EXISTS (SELECT 1 FROM company WHERE cik=?)", [(*f, f[0]) for f in found])
+                    self.db.executemany("INSERT OR IGNORE INTO todo(cik,accession,form,filed) VALUES(?,?,?,?)", found)
                     self.db.execute("INSERT OR REPLACE INTO day VALUES(?,?,?)", (day, len(found), self.stamp))
                     self.mark("last day", day)
                     self.db.execute("COMMIT")
@@ -299,9 +310,10 @@ class Market:
         return n
 
     def waiting(self):
-        """Companies with a new report, the oldest first: {number: [(accession, form, filed)]}."""
+        """Companies with a new report whose turn it is, the oldest first: {number: [(accession, form, filed)]}. Reports of companies
+        that aren't on the SEC's list stay noted, in case one comes back."""
         out = {}
-        for r in self.all("SELECT * FROM todo ORDER BY filed, tries, cik"):
+        for r in self.all("SELECT * FROM todo WHERE cik IN (SELECT cik FROM company) AND (next IS NULL OR next<=?) ORDER BY tries>5, filed, cik", self.stamp):
             out.setdefault(r["cik"], []).append((r["accession"], r["form"], r["filed"]))
         return out
 
@@ -313,11 +325,20 @@ class Market:
             j = None
         there = reports_in(j) if j and j.get("facts") else set()
         late = [a for a, _, filed in reports if a not in there and (self.clock().date() - D(filed)).days < WAIT_DAYS]
-        y, why = _figures(j)
+        try:
+            y, why = _figures(j)
+        except Exception as e:          # one broken entry must not stop the others
+            y, why = None, f"its figures can't be read ({type(e).__name__})"
         self.save(cik, y, why)
         if late:
-            self.db.execute("UPDATE todo SET tries=tries+1 WHERE cik=?", (cik,))
+            self.later(cik)
         return not late
+
+    def later(self, cik):
+        """Look again in three hours, and after five days once a day."""
+        tries = (self.one("SELECT max(tries) t FROM todo WHERE cik=?", cik)["t"] or 0) + 1
+        self.db.execute("UPDATE todo SET tries=?, next=? WHERE cik=?", (tries, (self.clock() + timedelta(hours=2.5 if tries < 40 else 23)).isoformat(), cik))
+        return tries
 
     def seen(self, cik, reports):
         """Its new reports have been through the screen."""
