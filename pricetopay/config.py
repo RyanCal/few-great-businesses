@@ -14,6 +14,8 @@ DEFAULT = {
     "prices": {"source": "alpaca", "env": "", "file": "", "command": [], "name": "", "agree": 0.03, "second": {}},
     "messages": {"to": "print", "env": "", "footer": "A calculation, not advice."},
     "backup": {"git": False},
+    # the whole market: off unless you turn it on
+    "market": {"on": False, "a_day": 2, "most": 400, "reader_text": 170000, "margin_without_scale": 0.30, "look_again": {"no": 3, "good": 1, "no limits": 1}},
     "readers": [],
     "reader_text": 70000,
     "limits": {"start": 0.15, "price": 0.20, "restated": 0.02, "shares": 0.08},
@@ -39,10 +41,11 @@ def load(path):
     if odd:
         raise checks.Mistake(f"{path}: I don't know the setting {', '.join(odd)}")
     c = {**DEFAULT, **given}
-    for k in ("prices", "messages", "limits", "backup"):
+    for k in ("prices", "messages", "limits", "backup", "market"):
         c[k] = {**DEFAULT[k], **given.get(k, {})}
     base = Path(os.path.expanduser(c["data"]))
     c["data"] = base if base.is_absolute() else path.parent / base
+    c["market"]["look_again"] = {**DEFAULT["market"]["look_again"], **c["market"]["look_again"]}
     for p in (c["prices"], c["prices"]["second"]):
         if p.get("file"):
             f = Path(os.path.expanduser(p["file"]))

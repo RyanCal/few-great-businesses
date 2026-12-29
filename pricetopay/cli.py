@@ -10,7 +10,7 @@ import tomllib
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import __version__, checks, config, goals, messages, quotes, rates, reader, watch
+from . import __version__, checks, config, funnel, goals, market, messages, quotes, rates, reader, research, screen, watch
 from .figures import Unclear
 from .net import Offline
 from .store import Store
@@ -28,6 +28,10 @@ def scale_of(cfg):
     return scale
 
 
+def market_of(cfg, store):
+    return market.Market(cfg["data"], store.clock)
+
+
 def once_at_a_time(cfg, name):
     """Two runs of the same command never overlap. The lock goes when the program does, even after a kill."""
     f = open(cfg["data"] / f".{name}.lock", "w")
@@ -38,8 +42,105 @@ def once_at_a_time(cfg, name):
     return f
 
 
+def cmd_start(cfg, store, a):
+    """The funnel from nothing: load every company, screen them, and begin with the reading. Stopped halfway, it goes on where it was."""
+    lock = once_at_a_time(cfg, "run")
+    if lock is None:
+        print("another run is at work")
+        return 0
+    if not cfg["market"]["on"]:
+        print(f"The whole market is off. Set `on = true` under [market] in {cfg['file']}.")
+        return 2
+    print(DISCLAIMER + "\n")
+    net, m, scale = watch.net_for(cfg), market_of(cfg, store), scale_of(cfg)
+    goals.new_scale(store, cfg, scale)
+    if rates.average(store, "treasury_10y", 30) is None:
+        rates.fetch(store, net, ("EUR",))
+        store.tried("rates", True)
+    funnel.start(store, cfg, m, net, lambda x: print(x, flush=True))
+    if cfg["readers"]:
+        print("Steps 3 to 5. The readers begin", flush=True)
+        for t, what in funnel.work(store, cfg, m, net, scale, a.most, src=_source(net, cfg)):
+            print(f"  {t}: {what}", flush=True)
+    else:
+        print("Steps 3 to 5 wait: no reader is set up. `jobs` writes the questions as files for any AI or person")
+    messages.send_waiting(store, cfg)
+    export(cfg, store)
+    print()
+    return cmd_funnel(cfg, store, a)
+
+
+def _source(net, cfg):
+    try:
+        return quotes.source(net, cfg["prices"])
+    except (Offline, OSError):
+        return None
+
+
+def cmd_funnel(cfg, store, a):
+    """How many companies stand at each step, and what moved last."""
+    n = funnel.counts(store)
+    if not sum(n.values()):
+        print("Nothing is loaded yet. `start` begins.")
+        return 0
+    judged, passed = sum(n.values()) - n["unknown"] - n["gone"], sum(n[k] for k in ("other", "judge", "challenge", "price", "yours", "no", "list", "left"))
+    rows = [("1  At the SEC", sum(n.values()) - n["gone"], f"{n['unknown']} can't be checked"),
+            ("2  Judged by the screen", judged, f"{passed} have passed, {n['near']} missed it by one test, {n['failed']} failed"),
+            ("3  First reading", n["judge"], f"waiting; {n['no']} read and turned down; {n['other']} need another sum than free cash flow"),
+            ("4  Second reader", n["challenge"], "waiting"),
+            ("5  Price", n["price"], f"waiting; {n['yours']} left to you"),
+            ("6  On the list", n["list"], f"watched; {n['left']} have left it")]
+    for a_, b, c in rows:
+        print(f"{a_:26}{b:>6}  {c}")
+    last = store.one("SELECT * FROM step WHERE name='market'")
+    print(f"7  {'New reports of the market':23}{'':>6}  last looked at {(last['last_ok'] or 'never')[:16] if last else 'never'}"
+          + (f", FAILS: {last['note'][:100]}" if last and last["fails"] else ""))
+    moves = store.all("SELECT m.*,p.name FROM move m LEFT JOIN place p USING(cik) WHERE m.now IN ('list','left','no','yours') OR m.was IN ('list','judge','challenge','price') "
+                      "ORDER BY m.id DESC LIMIT 12")
+    if moves:
+        print("\nLast moves")
+    for r in moves:
+        print(f"  {r['at'][:10]}  {r['ticker']:6} {funnel.PLACES.get(r['was'], 'new')} → {funnel.PLACES[r['now']]}. {(r['reason'] or '')[:150]}")
+    for r in store.all("SELECT * FROM place WHERE place='yours' ORDER BY since"):
+        print(f"\nLeft to you: {r['ticker']}, {r['name']}. {r['reason']}")
+    print("\n`why TICKER` tells where any company stands and why.")
+    return 0
+
+
+def cmd_why(cfg, store, a):
+    """Where a company stands in the funnel and why: every test, every answer with its quote, every move."""
+    p = store.one("SELECT * FROM place WHERE ticker=?", a.ticker)
+    if p is None:
+        print(f"{a.ticker} isn't in the funnel: the SEC's list of companies has no such ticker" + ("" if store.mark("screened") else ", or `start` hasn't finished"))
+        return 1
+    print(DISCLAIMER + "\n")
+    print(f"{p['name']} ({p['ticker']}): {funnel.PLACES[p['place']]}, since {p['since'][:10]}.\n{p['reason']}\n")
+    y, why = market_of(cfg, store).figures(p["cik"])
+    if y is None:
+        print(f"Its figures: {why}")
+    else:
+        for d in screen.doors(cfg["data"]):
+            x = screen.ask(d, y, store.clock().date().isoformat())
+            print(f"{d['say']}: {x['result']}. {x['reason']}")
+            for t in x["tests"]:
+                print(f"  {'holds ' if t['held'] else 'missed'} {t['say']}: {t['shown']}, {t['line']} asked")
+    j = funnel.body_of(p).get("judged")
+    if j:
+        print(f"\nRead for the year to {j['year_end']}, by {' and then '.join(j['by'].values())}: {research.VERDICTS[j['verdict']]}. {j['what']}")
+        for q, x in j["answers"].items():
+            print(f"  {q.replace('-', ' '):12}{'yes' if x['ok'] else 'no ' if x['ok'] is False else 'not shown'}{', the second reader says no' if x.get('fell') else ''}: {x['say']}"
+                  + (f"\n              “{x['quote']}”" if x["quote"] else ""))
+        print(f"  Against it: {j['against']}")
+    print("\nIts way so far")
+    for r in store.all("SELECT * FROM move WHERE cik=? ORDER BY id", p["cik"]):
+        print(f"  {r['at'][:10]}  {funnel.PLACES.get(r['was'], 'new')} → {funnel.PLACES[r['now']]}: {(r['reason'] or '')[:300]}")
+    if store.company(a.ticker):
+        print(f"\n`explain {a.ticker}` shows how its buy price comes about.")
+    return 0
+
+
 def cmd_run(cfg, store, a):
-    """Everything that is due: rates, reports, prices, messages. Safe to call as often as you like."""
+    """Everything that is due: rates, reports, prices, the whole market, messages. Safe to call as often as you like."""
     lock = once_at_a_time(cfg, "run")
     if lock is None:
         print("another run is at work")
@@ -61,17 +162,23 @@ def cmd_run(cfg, store, a):
     at = store.clock()
     if a.all or watch.market_open(at) or watch.due(store, "prices", 6 * 60):
         step("prices", lambda: len(watch.look_at_prices(store, cfg, quotes.source(net, cfg["prices"]))))
+    if cfg["market"]["on"] and store.mark("screened") and (a.all or watch.due(store, "market", 3 * 60)):
+        step("market", lambda: funnel.look_at_market(store, cfg, market_of(cfg, store), net, print))
     step("messages", lambda: messages.send_waiting(store, cfg))
     export(cfg, store)
     return 0
 
 
 def cmd_read(cfg, store, a):
-    """Let a reader work through waiting reports. Without one, they keep waiting."""
+    """Let a reader work through what waits: new reports first, then the companies in the funnel. Without one, all of it keeps waiting."""
     lock = once_at_a_time(cfg, "read")
     if lock is None:
         return 0
-    print(reader.read_waiting(store, cfg, watch.net_for(cfg), scale_of(cfg), a.most))
+    net, scale = watch.net_for(cfg), scale_of(cfg)
+    done = reader.read_waiting(store, cfg, net, scale, a.most)
+    if cfg["market"]["on"] and len(done) < a.most and not store.one("SELECT 1 FROM job WHERE kind='read' AND state='waiting' AND note='no reader answered'"):
+        done += funnel.work(store, cfg, market_of(cfg, store), net, scale, a.most - len(done), src=_source(net, cfg))
+    print(done)
     messages.send_waiting(store, cfg)
     export(cfg, store)
     return 0
@@ -129,7 +236,7 @@ def cmd_status(cfg, store, a):
             r = st.get(g["id"])
             if not r or r["state"] != "met":
                 print(f"        {(r['state'] if r else 'open'):7}{g['say'][:90]}  ({r['note'] if r else 'not checked yet'})")
-    jobs = store.all("SELECT * FROM job WHERE state!='done' ORDER BY created")
+    jobs = store.all("SELECT * FROM job WHERE kind='read' AND state!='done' ORDER BY created")
     yours = [j for j in jobs if j["state"] == "owner"]
     if yours:
         print("\nLeft to you: " + "; ".join(f"{j['ticker']}, {(j['note'] or '')[:80]}" for j in yours)
@@ -166,6 +273,8 @@ def cmd_jobs(cfg, store, a):
         if job is None:
             print(f"there is no job {a.id}. `jobs` lists them")
             return 1
+        if job["kind"] != "read":
+            return _by_hand(cfg, store, a, job)
         body = json.loads(job["body"])
         from . import text
         words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
@@ -178,7 +287,22 @@ def cmd_jobs(cfg, store, a):
     from . import text
     out = cfg["data"] / "jobs"
     out.mkdir(exist_ok=True)
-    for j in store.all("SELECT * FROM job WHERE state!='done' ORDER BY created"):
+    begun = [r["id"] for r in store.all("SELECT id FROM job WHERE kind IN ('challenge','price') AND state!='done' ORDER BY id")]
+    first = [r["id"] for r in store.all("SELECT job.id FROM job JOIN place ON job.key='judge:'||place.cik||':'||place.year_end WHERE kind='judge' AND state!='done' "
+                                        "ORDER BY rank LIMIT ?", max(1, cfg["market"]["a_day"]))]
+    for i in begun + first:
+        j = store.one("SELECT * FROM job WHERE id=?", i)
+        net = watch.net_for(cfg)
+        try:
+            _, _, question = funnel.prepare(store, cfg, market_of(cfg, store), net, j, _source(net, cfg))
+        except (Unclear, Offline) as e:
+            print(f"{j['ticker']}: not now, {e}")
+            continue
+        if question:
+            p = out / f"{j['id']}-{j['ticker']}-{j['kind']}.md"
+            p.write_text(question)
+            print(p)
+    for j in store.all("SELECT * FROM job WHERE kind='read' AND state!='done' ORDER BY created"):
         body = json.loads(j["body"])
         try:
             words = text.plain(watch.net_for(cfg).get(body["report"]["url"]))
@@ -187,6 +311,27 @@ def cmd_jobs(cfg, store, a):
         p = out / f"{j['id']}-{j['ticker']}.md"
         p.write_text(reader.prompt_of(body, words, cfg["reader_text"]))
         print(p)
+    return 0
+
+
+def _by_hand(cfg, store, a, job):
+    """An answer somebody wrote for one of the funnel's own questions."""
+    net = watch.net_for(cfg)
+    if job["state"] == "done":
+        print("that job is done already")
+        return 1
+    body, words, _ = funnel.prepare(store, cfg, market_of(cfg, store), net, job, _source(net, cfg))
+    if words is None:
+        print("this kind of business isn't measured by free cash flow; the funnel sets it aside by itself")
+        return 1
+    body["turned_away"] = []
+    store.take_job("by hand", only=job["id"])
+    print(funnel.take(store, cfg, net, store.one("SELECT * FROM job WHERE id=?", job["id"]), body, words,
+                      reader.answer_in(Path(a.answer).read_text()), a.by, scale_of(cfg)))
+    for bad in json.loads(store.one("SELECT body FROM job WHERE id=?", job["id"])["body"]).get("turned_away", []):
+        print("- " + bad)
+    messages.send_waiting(store, cfg)
+    export(cfg, store)
     return 0
 
 
@@ -365,6 +510,8 @@ def export(cfg, store):
     table("prices.csv", "SELECT id,ticker,at,old,new,raw,state,cause,accession,moved,note FROM price ORDER BY id")
     table("queue.csv", "SELECT id,key,ticker,state,tries,created,finished,note FROM job ORDER BY id")
     table("messages.csv", "SELECT id,key,at,sent,text FROM message ORDER BY id")
+    table("funnel.csv", "SELECT cik,ticker,name,place,since,reason,door,year_end FROM place ORDER BY place,rank")
+    table("moves.csv", "SELECT id,cik,ticker,at,was,now,reason,accession FROM move WHERE was IS NOT NULL OR now IN ('list','judge') ORDER BY id")
     table("goals.csv", "SELECT * FROM goal ORDER BY ticker,id,period_end")
     (d / "alive.json").write_text(json.dumps({"at": store.stamp, "last good": {
         r["name"]: r["last_ok"] for r in store.all("SELECT name,last_ok FROM step ORDER BY name")}}, indent=1))
@@ -383,20 +530,20 @@ def main(argv=None):
     ap.add_argument("--config", default="config.toml")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
+    for name, fn in (("start", cmd_start), ("funnel", cmd_funnel), ("why", cmd_why), ("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
                      ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check),
                      ("explain", cmd_explain), ("accept", cmd_accept), ("clear", cmd_clear), ("backup", cmd_backup), ("demo", cmd_demo)):
         p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
         p.set_defaults(fn=fn)
         if name == "run":
             p.add_argument("--all", action="store_true", help="do every step now, due or not")
-        if name == "read":
-            p.add_argument("--most", type=int, default=3)
+        if name in ("read", "start"):
+            p.add_argument("--most", type=int, default=3, help="how many questions to put to a reader in one go")
         if name == "add":
             p.add_argument("files", nargs="+")
             p.add_argument("--rates", action="store_true", help="fetch the interest rates again first")
             p.add_argument("--back", action="store_true", help="take a file that stands on an older report than the watch does")
-        if name in ("history", "explain", "accept", "clear"):
+        if name in ("history", "explain", "accept", "clear", "why"):
             p.add_argument("ticker", type=str.upper)
         if name == "accept":
             p.add_argument("--by", default="the owner")
@@ -411,7 +558,7 @@ def main(argv=None):
         ap.error(f"no settings at {a.config}: copy examples/config.toml, or try `demo`, which needs none")
     try:
         cfg = config.load(a.config)
-        if a.cmd in ("run", "read", "add"):
+        if a.cmd in ("start", "run", "read", "add"):
             checks.can_ask(cfg)
         return a.fn(cfg, Store(cfg["data"] / "watch.db"), a)
     except (checks.Mistake, watch.Refused, Unclear, Offline, tomllib.TOMLDecodeError, json.JSONDecodeError, FileNotFoundError) as e:

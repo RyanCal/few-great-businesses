@@ -248,6 +248,14 @@ def settings(c):
             out.append("the two price sources need different names")
     if not num(p["agree"]) or not 0 < p["agree"] < 0.5:
         out.append("prices.agree has to be like 0.03: how far the two sources may lie apart")
+    m = c["market"]
+    for k, least in (("a_day", 0), ("most", 1), ("reader_text", 20000)):
+        if not isinstance(m[k], int) or isinstance(m[k], bool) or m[k] < least:
+            out.append(f"market.{k} has to be a whole number, {least} or more")
+    if not isinstance(m["on"], bool) or not num(m["margin_without_scale"]) or not 0 <= m["margin_without_scale"] < 1:
+        out.append("market.on has to be true or false, and market.margin_without_scale a share like 0.30")
+    if not all(isinstance(v, int) and v >= 1 for v in m["look_again"].values()) or set(m["look_again"]) != {"no", "good", "no limits"}:
+        out.append("market.look_again counts yearly reports, 1 or more, for `no`, `good` and `no limits`")
     for r in c["readers"]:
         if not (isinstance(r, dict) and r.get("name") and isinstance(r.get("command"), list) and r["command"]):
             out.append("every reader needs a name and a command, a list like [\"claude\", \"-p\"]")

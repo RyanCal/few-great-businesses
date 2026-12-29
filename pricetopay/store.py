@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS goal(
 CREATE TABLE IF NOT EXISTS goal_state(
   ticker TEXT, id TEXT, state TEXT NOT NULL, since TEXT, note TEXT, PRIMARY KEY(ticker, id));
 CREATE TABLE IF NOT EXISTS mark(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS place(
+  cik INTEGER PRIMARY KEY, ticker TEXT NOT NULL, name TEXT, place TEXT NOT NULL, since TEXT NOT NULL, reason TEXT NOT NULL,
+  door TEXT, year_end TEXT, rank INTEGER, body TEXT);
+CREATE INDEX IF NOT EXISTS place_place ON place(place, rank);
+CREATE TABLE IF NOT EXISTS move(
+  id INTEGER PRIMARY KEY, cik INTEGER NOT NULL, ticker TEXT, at TEXT NOT NULL, was TEXT, now TEXT NOT NULL, reason TEXT, accession TEXT);
+CREATE INDEX IF NOT EXISTS move_cik ON move(cik, id);
 """
 
 
@@ -167,14 +174,14 @@ class Store:
         self.run("UPDATE job SET state=?, finished=?, lease_until=NULL, worker=NULL, result=?, note=? WHERE id=?",
                  state, self.stamp if state == "done" else None, json.dumps(result, ensure_ascii=False), note, job_id)
 
-    def take_job(self, worker, minutes=40, kind=None):
-        """Hand out the oldest job that is due. A worker that dies loses it when its time is up."""
-        t = self.clock()
+    def take_job(self, worker, minutes=40, kind=None, only=None):
+        """Hand out the oldest job that is due, or the one asked for by number. A worker that dies loses it when its time is up."""
+        t, more = self.clock(), [(" AND kind=?", kind), (" AND id=?", only)]
         with self.whole():
             r = self.one(
                 "SELECT * FROM job WHERE (state='waiting' AND (next_try IS NULL OR next_try<=?) "
-                "OR state='running' AND lease_until<=?)" + (" AND kind=?" if kind else "") +
-                " ORDER BY created, id LIMIT 1", t.isoformat(), t.isoformat(), *([kind] if kind else []))
+                "OR state='running' AND lease_until<=?)" + "".join(q for q, v in more if v) +
+                " ORDER BY created, id LIMIT 1", t.isoformat(), t.isoformat(), *[v for _, v in more if v])
             if r is None:
                 return None
             self.run("UPDATE job SET state='running', worker=?, tries=tries+1, lease_until=? WHERE id=?",

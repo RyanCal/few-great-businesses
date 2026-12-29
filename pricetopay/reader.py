@@ -405,7 +405,7 @@ def _firm(store, cfg, job_id, who, c, acc, aim, top, answer, last, held, body, s
     c.pop("published", None)
     store.save_company(c)
     store.leave_job(job_id, "done", result)
-    for j in store.all("SELECT id,body FROM job WHERE ticker=? AND state!='done'", t):      # the next reader has to know these steps
+    for j in store.all("SELECT id,body FROM job WHERE ticker=? AND kind='read' AND state!='done'", t):      # the next reader has to know these steps
         store.run("UPDATE job SET body=? WHERE id=?", json.dumps({**json.loads(j["body"]), "earlier_review": earlier(c)}, ensure_ascii=False), j["id"])
     if aim != top:
         return _carry_on(store, cfg, c, scale, last, held, top, floor, who, answer, said, f, (x, p, m, margin, aim))
@@ -458,7 +458,7 @@ def accept(store, cfg, ticker, who, scale=None):
     def age(j):
         r = json.loads(j["body"])["report"]
         return r["period_end"], r["filed"], j["id"]
-    jobs = sorted(store.all("SELECT * FROM job WHERE ticker=? AND state!='done'", ticker), key=age)
+    jobs = sorted(store.all("SELECT * FROM job WHERE ticker=? AND kind='read' AND state!='done'", ticker), key=age)
     if not jobs:
         return f"nothing waits for {ticker}"
     job = jobs[-1]
@@ -478,7 +478,7 @@ def read_waiting(store, cfg, net, scale=None, most=3, ask=ask):
     """Take waiting jobs, oldest first. Whatever goes wrong, the job stays in the queue."""
     done = []
     for _ in range(most):
-        job = store.take_job("reader")
+        job = store.take_job("reader", kind="read")
         if job is None:
             break
         t, body = job["ticker"], json.loads(job["body"])
@@ -534,7 +534,7 @@ def _log(cfg, ticker, line):
 
 
 def _say_if_old(store):
-    old = store.all("SELECT * FROM job WHERE state IN ('waiting','running') AND created<=? ORDER BY created",
+    old = store.all("SELECT * FROM job WHERE kind='read' AND state IN ('waiting','running') AND created<=? ORDER BY created",
                     (store.clock() - timedelta(days=5)).isoformat())
     if old:
         store.say(f"queue:{old[0]['key']}", f"{len(old)} report{'s have' if len(old) > 1 else ' has'} waited over five days to be "
