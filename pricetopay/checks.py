@@ -259,5 +259,7 @@ def settings(c):
     for r in c["readers"]:
         if not (isinstance(r, dict) and r.get("name") and isinstance(r.get("command"), list) and r["command"]):
             out.append("every reader needs a name and a command, a list like [\"claude\", \"-p\"]")
+        elif not set(r.get("for", ["read"])) <= {"read", "judge", "challenge", "price"}:
+            out.append(f"reader {r['name']}: `for` can name read, judge, challenge and price")
     if out:
         raise Mistake(f"{c['file']}: " + "; ".join(out))

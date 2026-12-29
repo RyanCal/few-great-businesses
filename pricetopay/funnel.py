@@ -422,7 +422,7 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
                          "To follow it, write its file by hand: docs/FORMAT.md, models insurer and broker")
                 done.append((t, "another kind of business"))
                 continue
-            readers = cfg["readers"]
+            readers = [r for r in cfg["readers"] if job["kind"] in r.get("for", research.KINDS)]
             if job["kind"] == "challenge":            # somebody else, if there is somebody else
                 readers = sorted(readers, key=lambda r: r["name"] == body["by"]["judge"])
             who, raw = ask(readers, question)

@@ -485,7 +485,7 @@ def read_waiting(store, cfg, net, scale=None, most=3, ask=ask):
         wait = min(24 * 60, 60 * 2 ** min(job["tries"], 5))
         try:
             words = text.plain(net.get(body["report"]["url"]))
-            who, raw = ask(cfg["readers"], prompt_of(body, words, cfg["reader_text"]))
+            who, raw = ask([r for r in cfg["readers"] if "read" in r.get("for", ("read",))], prompt_of(body, words, cfg["reader_text"]))
         except NoReader as e:
             store.give_back(job["id"], "no reader answered", min(wait, 180))
             store.tried("reader", False, "no reader answered")
