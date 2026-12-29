@@ -12,6 +12,7 @@ import os
 import sqlite3
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 from . import sec
@@ -251,18 +252,16 @@ class Market:
         for cik in [c for c in rows if f"CIK{c:010d}.json" not in there]:
             self.save(cik, None, "the SEC has no figures of it")
         rows = [c for c in rows if f"CIK{c:010d}.json" in there]
-        done = 0
-        with ProcessPoolExecutor(min(4, os.cpu_count() or 1), initializer=_open, initargs=(str(path),)) as pool:
-            for cik, y, why in pool.map(_one, rows, chunksize=20):
+        with _readers(path, len(rows)) as read:
+            for done, (cik, y, why) in enumerate(read(rows), 1):
                 self.save(cik, y, why)
-                done += 1
                 if done % 1000 == 0:
                     say(f"{done} of {len(rows)} companies read")
         self.mark("loaded", day)
         if not self.mark("last day"):
             self.mark("last day", (D(day[:10]) - timedelta(days=2)).isoformat())      # the bulk file is made at night: look at the days around it again
         path.unlink()
-        return done
+        return len(rows)
 
     # -- who has filed since
 
@@ -342,6 +341,20 @@ def _figures(j):
 
 
 _zip = None
+
+
+@contextmanager
+def _readers(path, n):
+    """Several processes for the thousands of the real file, none for a few."""
+    if n < 200:
+        _open(path)
+        try:
+            yield lambda rows: map(_one, rows)
+        finally:
+            _zip.close()
+        return
+    with ProcessPoolExecutor(min(4, os.cpu_count() or 1), initializer=_open, initargs=(str(path),)) as pool:
+        yield lambda rows: pool.map(_one, rows, chunksize=20)
 
 
 def _open(path):

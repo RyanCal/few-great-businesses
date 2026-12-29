@@ -1,0 +1,10 @@
+# What we learned from others
+
+We looked at well-known open projects before building the funnel, to make their mistakes only once. No code of theirs is in here. Read in December 2026.
+
+| Project | What it is | What we took | What we did differently, and why |
+| --- | --- | --- | --- |
+| [edgartools](https://github.com/dgunning/edgartools) | The most complete Python library for SEC filings (MIT) | Stay under the SEC's 10 requests a second with room to spare. Tell "not there" from "couldn't be reached". Keep the company's own names for its figures beside ours | It brings [21 packages](https://hamza-zaman.github.io/notebook/edgartools_eval.html) and more than a thousand lines that translate names. We need about twenty lines of a report, so we carry a short list of names for each, use the standard library, and say "can't be checked" when none fits |
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents), above 30,000 stars ([paper](https://arxiv.org/abs/2412.20138)) | A team of AI analysts that debate and then trade | Set a second AI against the first one | A review counts [dozens of calls for one company, and no check of the figures](https://ice-ice-bear.github.io/posts/2026-03-17-trading-agents/). Here each company takes three questions at most, code does every sum, and an answer without a quote that stands in the papers doesn't count |
+| Papers on AI and shares, such as [The Memorization Problem](https://arxiv.org/html/2504.14765v2) and [A Test of Lookahead Bias](https://arxiv.org/html/2512.23847v1) | Models remember how old stories ended, so tests on the past flatter them | We make no claim from a test on old prices, and we don't show one | The program doesn't tell the reader the share price, and asks for places in the papers and not for an opinion of the share |
+| The SEC's own [bulk files and rules for programs](https://www.sec.gov/about/webmaster-frequently-asked-questions) | One file with everything every company tagged | One download for the first load instead of 7,900 questions, then only who has filed | |
