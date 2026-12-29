@@ -70,11 +70,14 @@ CHALLENGE = """A first reader has called the business below one to buy and hold 
 this work before, and you are not here to be polite: somebody will put money on it.
 """ + MATERIAL + """
 The price of the share plays no part.
-Go through the first reader's six answers one by one, against the papers. An answer "falls" when the papers show that it is wrong,
-or that the question asks for more than there is. For every fall quote the place that shows it. A worry without a place in the papers
-is no fall: put it under "against". What the questions ask for stands below, word for word as the first reader had it.
+Go through the first reader's six answers one by one, against the papers. An answer "falls" when a place in the papers turns it around:
+the fact it rests on is wrong, or a fact it left out makes the honest answer to that question a no. Say which, and quote the place.
+These are no falls, however true they are, and belong under "against": that the papers don't prove an answer beyond doubt, that the
+first reader left out something too small to change the answer, a purchase too recent to judge, a risk that every company of its kind
+names. Ask yourself with each fall: would a fair judge who has read both of us now answer no? If not, it stands.
+What the questions ask for stands below, word for word as the first reader had it.
 Look hardest for what the first reader left out: a big customer, a patent or contract that runs out, growth that was bought, profit
-that isn't cash, a rival named in the risks, and above all an open question about honesty.
+that isn't cash, a rival named in the risks, and above all an open question about honesty. Finding nothing is a good answer too.
 
 Answer with one JSON object and nothing else:
 {"verdict": "stands" | "falls", "reason": "one plain sentence",
