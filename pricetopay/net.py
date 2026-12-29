@@ -82,6 +82,47 @@ class Net:
             self._sleep(2 * (n + 1) ** 2)
         raise Offline(f"{host}: {why}")
 
+    def download(self, url, path, most=6_000_000_000):
+        """A large file, straight to disk. Cut off in the middle, the next try goes on where this one stopped."""
+        host, part, tag = url.split("/")[2], path.with_name(path.name + ".part"), path.with_name(path.name + ".part.tag")
+        why = ""
+        for n in range(self.tries):
+            have = part.stat().st_size if part.exists() and tag.exists() else 0
+            head = {"User-Agent": self.agent_for(host)}
+            if have:                     # only if it is still the same file, else from the start
+                head |= {"Range": f"bytes={have}-", "If-Range": tag.read_text()}
+            self._wait(host)
+            try:
+                with self._open(urllib.request.Request(url, headers=head), timeout=self.timeout) as r:
+                    going_on = getattr(r, "status", 200) == 206
+                    tag.write_text(r.headers.get("ETag") or r.headers.get("Last-Modified") or "")
+                    left = r.headers.get("Content-Length")
+                    size = (have if going_on else 0) + int(left) if left else None
+                    with open(part, "ab" if going_on else "wb") as f:
+                        while chunk := r.read(1 << 20):
+                            f.write(chunk)
+                            if f.tell() > most:
+                                raise Offline(f"{host}: the file is larger than {most} bytes")
+                if size is None or part.stat().st_size == size:
+                    part.replace(path)
+                    tag.unlink(missing_ok=True)
+                    return path
+                why = "cut off"
+            except urllib.error.HTTPError as e:
+                if e.code in (404, 410):
+                    raise Gone(url) from None
+                why = f"HTTP {e.code}"
+                if e.code in (400, 401, 403, 405, 429):
+                    break
+                if e.code == 416:
+                    part.unlink(missing_ok=True)
+            except Offline:
+                raise
+            except Exception as e:
+                why = type(e).__name__
+            self._sleep(2 * (n + 1) ** 2)
+        raise Offline(f"{host}: {why}")
+
     def json(self, url, headers=None):
         body = self.get(url, headers)
         try:
