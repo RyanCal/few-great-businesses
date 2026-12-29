@@ -477,7 +477,7 @@ def company_file(store, cfg, place, body, a, scale):
         "margin": {"rule": "scale"} if on_scale else {"rule": "fixed", "value": 0.0 if proven else cfg["market"]["margin_without_scale"]},
         "base_points": PROVEN_POINTS if proven else 0,
         "goals": [{"id": f"own-{i + 1}", "say": x["say"], "kind": "read", "question": x["question"], "where": x["where"], "must": True, "points": 0,
-                   "lost_when": {"op": "<", "value": 1, "times": 1}, "note": f"when it came in: “{x['quote'][:160]}”"} for i, x in enumerate(body.get("goals", [])[:2])],
+                   "lost_when": {"op": "<", "value": 1, "times": 1}, "note": f"when it came in: “{x['quote'][:160]}”"} for i, x in enumerate(body["judge"]["goals"][:2])],
         "events": [], "tags": {}, "notes": f"funnel {body['key']}"}
 
 

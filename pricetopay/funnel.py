@@ -20,7 +20,6 @@ PLACES = {              # in the order of the funnel, with the words for the ove
     "challenge": "waits for the second reader", "price": "waits for its price", "yours": "left to you", "no": "read and turned down",
     "list": "on the list", "left": "left the list", "gone": "no longer at the SEC"}
 WAITING = ("judge", "challenge", "price")
-STILL = ("other", "yours")                  # a new report alone changes nothing here, as long as the company passes
 GONE_AFTER = 13                              # days a company has to be missing from the SEC's list
 
 
@@ -110,7 +109,7 @@ def _send(store, cfg, who, best, answers, accession, doors):
             _queue(store, cik, t, year, {"name": name})
             return to("judge", f"{word}: {best['reason']}. A new yearly report came in while it was waiting, so the reading starts again")
         return None
-    if was in STILL and (year or "") <= (old["year_end"] or ""):
+    if was == "other" or was == "yours" and (year or "") <= (old["year_end"] or ""):       # a new report alone changes nothing here
         return None
     judged = body.get("judged")
     if judged and year and years_between(judged["year_end"], year) < cfg["market"]["look_again"].get(judged["verdict"], 1):
@@ -347,7 +346,8 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
             note["judged"]["reason"] = reason
             move(store, cik, t, p["name"], nxt, f"{research.VERDICTS[v]} to the {'first' if kind == 'judge' else 'second'} reader too: {reason}".replace("first reader too", "first reader"), body=note)
             return nxt
-        reason = "; ".join(f"{q.replace('-', ' ')}: {answers[q]['say'] or 'not shown in the papers'}" for q in no)
+        blank = [q.replace("-", " ") for q in no if not answers[q]["say"]]
+        reason = "; ".join([f"{q.replace('-', ' ')}: {answers[q]['say']}" for q in no if answers[q]["say"]] + ([f"not shown in the papers: {', '.join(blank)}"] if blank else []))
         note["judged"]["reason"] = reason
         move(store, cik, t, p["name"], "no", f"{research.VERDICTS[v]}. {reason}", body=note)
         return "turned down: " + v
@@ -364,6 +364,7 @@ def _priced(store, cfg, net, job, body, a, p, scale):
         return _yours(store, job, p, f"the sum doesn't work out: {e}", a)
     with store.whole():
         c = store.company(t)
+        _answered(store, c, body)
         if scale and c["status"] == "becoming" and goals.points(store, c) >= scale["move_up"]["points"]:
             c["status"] = "great"               # it has already proven what the scale asks for
             store.save_company(c)
@@ -376,6 +377,17 @@ def _priced(store, cfg, net, job, body, a, p, scale):
         store.say(f"new:{cik}:{body['year_end']}", f"{p['name']} is new on the list, as {research.VERDICTS[c['status']]}: {words}.\n\n{c['why']}\n"
                   f"Against it: {body['challenge']['against'] or body['judge']['against']}\nAll of it: `why {t}`")
     return "on the list"
+
+
+def _answered(store, c, body):
+    """What the first reader showed counts as the first answer to the questions the watch will ask with every report from now on."""
+    f = c["review"]["filing"]
+    quote = {**{q: body["judge"]["answers"][q]["quote"] for q in ("honest", "limits")}, **{f"own-{i + 1}": g["quote"] for i, g in enumerate(body["judge"]["goals"])}}
+    for g in goals.goals_of(store, c):
+        if g["kind"] == "read" and g["id"] in quote:
+            store.run("INSERT OR REPLACE INTO goal VALUES(?,?,?,?,?,?,?)", c["ticker"], g["id"], f["accession"], f["period_end"], None, 1,
+                      f"“{quote[g['id']][:200]}”" if quote[g["id"]] else "nothing found when it came in")
+    goals.update(store, c, None)
 
 
 def _yours(store, job, p, reason, result=None):

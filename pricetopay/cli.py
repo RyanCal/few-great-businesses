@@ -466,9 +466,9 @@ def _push(cfg):
 
 
 def cmd_demo(cfg, store, a):
-    """Two years of the watch, played with an invented company. Needs no keys, no network, no settings."""
+    """The whole funnel on an invented market. Needs no keys, no network, no settings and no AI."""
     from . import demo
-    demo.play()
+    (demo.play if a.watch else demo.play_funnel)()
     print("\n" + DISCLAIMER)
     return 0
 
@@ -537,6 +537,8 @@ def main(argv=None):
         p.set_defaults(fn=fn)
         if name == "run":
             p.add_argument("--all", action="store_true", help="do every step now, due or not")
+        if name == "demo":
+            p.add_argument("--watch", action="store_true", help="only the watch: two years with one invented company")
         if name in ("read", "start"):
             p.add_argument("--most", type=int, default=3, help="how many questions to put to a reader in one go")
         if name == "add":

@@ -220,6 +220,8 @@ def answer(firms, kind_of_quote=None):
     by_name = {f.name: f for f in firms}
 
     def ask(readers, question):
+        if question.startswith("You read one company report"):
+            return _report(by_name, question)
         given = json.JSONDecoder().raw_decode(question[question.index("WHAT THE CODE HAS\n") + 18:])[0]
         f = by_name[given["company"]]
         year = int(given["papers"][0]["period_end"][:4])
@@ -240,6 +242,16 @@ def answer(firms, kind_of_quote=None):
         return "first reader", {"verdict": "agree", "unsure_because": "", "why": says.get("why", "Its customers stay."), "steps": [], "debt": [],
                                 "growth": {"g1": g1, "g2": g2, "say": "as its record", "quote": ""}, "worst": {"lost": f.worst[0], "growth": f.worst[1], "say": "a sixth of its sales gone for good"}}
     return ask
+
+
+def _report(by_name, question):
+    """The watch asks about a new report. In the invented world nothing in one is ever unusual."""
+    given = json.JSONDecoder().raw_decode(question[question.index("WHAT THE CODE HAS\n") + 18:])[0]
+    f, year = by_name[given["company"]], int(given["report"]["period_end"][:4])
+    says = {k: (v(year) if callable(v) else v).split(". ")[0][:280] for k, v in f.says.items()}
+    quote = {"honest": says.get("honest"), "limits": says.get("limits")}
+    return "first reader", {"verdict": "agree", "why": "", "summary": "Nothing unusual.", "old_steps": [], "new_steps": [], "alarms": [],
+                            "goals": [{"id": q["id"], "ok": True, "quote": quote.get(q["id"]) or says.get("goal", "")} for q in given["questions"]]}
 
 
 def market_growth(given):

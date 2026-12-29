@@ -209,10 +209,8 @@ BEST = {PASSED: 0, NEAR: 1, FAILED: 2, UNKNOWN: 3}
 
 
 def company(doors_, y, today):
-    """One company at all doors. The best answer counts, and of two alike the door that comes first."""
+    """One company at all doors. The best answer counts, and of two passed doors the one that comes first."""
     answers = [ask(d, y, today) for d in doors_]
-    return min(answers, key=lambda a: (BEST[a["result"]], doors_index(doors_, a["door"]))), answers
-
-
-def doors_index(doors_, id_):
-    return next(i for i, d in enumerate(doors_) if d["id"] == id_)
+    need = {d["id"]: d["need"] for d in doors_}
+    # among doors it hasn't passed, the one it is closest to tells the most
+    return min(answers, key=lambda a: (BEST[a["result"]], 0 if a["result"] == PASSED else need[a["door"]] - a["held"], list(need).index(a["door"]))), answers

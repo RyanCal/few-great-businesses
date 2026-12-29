@@ -3,33 +3,223 @@
  "margin_by_points": [
   [
    0,
-   0.6
-  ],
-  [
-   40,
-   0.4
+   0.25
   ],
   [
    60,
    0.25
   ],
   [
+   70,
+   0.2
+  ],
+  [
    80,
+   0.15
+  ],
+  [
+   90,
    0.1
   ],
   [
+   95,
+   0.05
+  ],
+  [
    100,
-   0
+   0.0
   ]
  ],
+ "no_price_below": 70,
+ "no_price_if_failed": [
+  "test-6",
+  "honest",
+  "limits"
+ ],
  "move_up": {
-  "points": 80,
+  "points": 100,
   "all_must": true,
-  "reports_in_a_row": 2
+  "reports_in_a_row": 1
  },
  "move_down": {
-  "points": 60,
+  "points": 75,
   "or_must_lost": true,
   "reports_in_a_row": 1
- }
+ },
+ "move_on": "year",
+ "goals": [
+  {
+   "id": "test-1",
+   "say": "At most one year without free cash flow",
+   "kind": "number",
+   "metric": "proven_test_1",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-2",
+   "say": "Return on capital, middle year: 15% or more",
+   "kind": "number",
+   "metric": "proven_test_2",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-3",
+   "say": "Return on capital, second worst year: 10% or more",
+   "kind": "number",
+   "metric": "proven_test_3",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-4",
+   "say": "Sales growth: 5% a year or more",
+   "kind": "number",
+   "metric": "proven_test_4",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-5",
+   "say": "Free cash flow growth: 6% a year or more",
+   "kind": "number",
+   "metric": "proven_test_5",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-6",
+   "say": "Net debt: at most 4 years of free cash flow",
+   "kind": "number",
+   "metric": "proven_test_6",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-7",
+   "say": "Operating margin at least 80% of its own middle",
+   "kind": "number",
+   "metric": "proven_test_7",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-8",
+   "say": "Return on new money: 15% or more",
+   "kind": "number",
+   "metric": "proven_test_8",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "test-9",
+   "say": "Operating margin, middle year: 8% or more",
+   "kind": "number",
+   "metric": "proven_test_9",
+   "over": "year",
+   "op": ">=",
+   "value": 1,
+   "times": 1,
+   "by": null,
+   "must": false,
+   "points": 10
+  },
+  {
+   "id": "all-nine-twice",
+   "say": "All nine tests, two yearly reports in a row",
+   "kind": "number",
+   "metric": "proven_tests_met",
+   "over": "year",
+   "op": ">=",
+   "value": 9,
+   "times": 2,
+   "by": null,
+   "must": false,
+   "points": 5
+  },
+  {
+   "id": "all-nine-three-times",
+   "say": "All nine tests, three yearly reports in a row",
+   "kind": "number",
+   "metric": "proven_tests_met",
+   "over": "year",
+   "op": ">=",
+   "value": 9,
+   "times": 3,
+   "by": null,
+   "must": false,
+   "points": 5
+  },
+  {
+   "id": "honest",
+   "say": "No open question about honesty",
+   "kind": "read",
+   "question": "Is the report free of all three: an open suit by investors over what the company or its leaders said, a regulator\u2019s case about its books or its statements, and a material weakness in its bookkeeping controls? Yes only if none of the three is there.",
+   "where": "10-K Part I Item 3 and Part II Item 9A; 10-Q Part I Item 4 and Part II Item 1; the note on commitments and contingencies",
+   "over": "quarter",
+   "times": 1,
+   "by": null,
+   "must": true,
+   "points": 0,
+   "lost_when": {
+    "times": 1
+   }
+  },
+  {
+   "id": "limits",
+   "say": "A worst ten years can still be put into numbers",
+   "kind": "read",
+   "question": "Is the report free of anything new (a contract, patent, licence, customer or rule that ends or changes) that could take away more than half of its free cash flow? Yes only if there is nothing of the kind.",
+   "where": "10-K Part I Item 1A and Part II Item 7",
+   "over": "year",
+   "times": 1,
+   "by": null,
+   "must": true,
+   "points": 0,
+   "lost_when": {
+    "times": 1
+   }
+  }
+ ]
 }
