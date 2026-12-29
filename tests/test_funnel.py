@@ -568,13 +568,15 @@ class Sums(unittest.TestCase):
         self.assertIn("us-gaap:PaymentsForSoftware", c["tags"]["equipment"])
         self.assertEqual((c["tags"]["software"], c["review"]["start"]), ([], w.store.company("HARD")["review"]["start"]))
 
-    def test_interest_goes_back_in_only_with_net_debt(self):
-        w = begin(world(extra=[Firm(99, "DEBT", "Debt Works", {2014: {"debt": 600}}, says=demo.firms()[0].says)]))
+    def test_debt_and_spare_money_count_once(self):
+        says = demo.firms()[0].says
+        w = begin(world(extra=[Firm(99, "DEBT", "Debt Works", {2014: {"debt": 600}}, says=says), Firm(98, "RICH", "Rich Works", {2014: {"debt": 0, "cash": 900}}, says=says)]))
         w.read()
-        a, b = w.store.company("DEBT")["review"], w.store.company("QFEN")["review"]
-        self.assertTrue(any("interest" in s["name"] for s in a["adjustments"]))
-        self.assertFalse(b["adjustments"])
-        self.assertLess(a["net"], 0)
+        for t, sign in (("DEBT", 1), ("RICH", -1)):
+            r = w.store.company(t)["review"]
+            step = next(s["millions"] for s in r["adjustments"] if "counted by themselves" in s["name"])
+            self.assertGreater(sign * step, 5, t)               # interest goes back in; what the money earns comes out
+            self.assertGreater(-sign * r["net"], 0, t)
 
 
 class Fetching(unittest.TestCase):

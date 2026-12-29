@@ -441,7 +441,7 @@ def sums(store, cfg, net, c, y, src=None):
         "InvestmentIncomeInterest", "InterestIncomeOther", "InvestmentIncomeInterestAndDividend", "InterestAndDividendIncomeOperating", "InterestAndOtherIncome",
         "InvestmentIncomeNet", "InvestmentIncomeNonoperating")])
     earned = earned or MONEY_EARNS * (m["cash"] + m["securities_short"] + m["securities_long"])     # not reported apart: what such money earns
-    back = max(0.0, paid - earned) * (1 - rate) if m["net"] < 0 else 0.0       # the debt is taken off by itself, so its interest must not count as well
+    back = (paid - earned) * (1 - rate)         # debt and spare money are counted by themselves, so what they cost and earn must not count as well
     days, splits = {}, []
     if src is not None:
         try:
@@ -451,7 +451,7 @@ def sums(store, cfg, net, c, y, src=None):
             days = {}
     today = store.clock().date().isoformat()
     return {"period_end": m["period_end"], "form": m["form"], "accession": newest.accession, "tax_rate": round(rate, 3),
-            "interest_put_back": round(back / 1e6, 1), "growth": growth_from_record(y), "multiple": multiple(y, days, splits, today) if days else None,
+            "interest_after_tax": round(back / 1e6, 1), "growth": growth_from_record(y), "multiple": multiple(y, days, splits, today) if days else None,
             "sales_growth_a_year": _growths(y), "tags": c.get("tags", {}),
             **{k: round(m[k] / 1e6, 1) for k in ("sales", "operating_cash", "equipment", "software", "share_pay", "free_cash_flow", "cash", "securities_short",
                                                  "securities_long", "debt_long", "debt_short", "net")}, "diluted_shares": round(m["shares"] / 1e6, 3)}
@@ -468,11 +468,12 @@ def company_file(store, cfg, place, body, a, scale):
     s, today = body["sums"], store.clock().date().isoformat()
     steps = list(a["steps"])
     plain = s["free_cash_flow"] + sum(x["millions"] for x in steps)
-    if s["interest_put_back"]:
-        steps.append({"name": "interest after tax, less what the spare money earns: the debt is taken off by itself", "millions": s["interest_put_back"],
-                      "kind": "every-year", "source": "income statement of the last twelve months, counted by code"})
-    normal = plain + s["interest_put_back"]
-    if plain <= 0:
+    if s["interest_after_tax"]:
+        what = "interest after tax, less what the spare money earns" if s["interest_after_tax"] > 0 else "what the spare money earns, after tax and interest"
+        steps.append({"name": f"{what}: debt and money are counted by themselves", "millions": s["interest_after_tax"], "kind": "every-year",
+                      "source": "income statement of the last twelve months, counted by code"})
+    normal = plain + s["interest_after_tax"]
+    if plain <= 0 or normal <= 0:
         raise figures.Unclear("there is no free cash flow in a normal year")
     shares, g, w = s["diluted_shares"], a["growth"], a["worst"]
     start, net = normal / shares, (s["net"] + sum(x["millions"] for x in a["debt"])) / shares
