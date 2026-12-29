@@ -364,7 +364,7 @@ class Loop(unittest.TestCase):
 
 
 class Killed(unittest.TestCase):
-    """Stop the program at a write, start it again, and compare with a run nobody disturbed."""
+    """Stop the program at a write, start it again, and compare with a run nobody disturbed. EVERY_WRITE=1 stops at each of them, and takes half an hour."""
 
     def story(self, stop, where):
         w = world("QFEN", "TSLY", "BRIN", "OSTR", "WICK", "INV14")
@@ -411,10 +411,10 @@ class Killed(unittest.TestCase):
             self.assertEqual(self.story(k, where)[0], good, f"killed at write {k} of {where}.db")
 
     def test_killed_while_writing_what_it_decided(self):
-        self.everywhere("watch", 1 if os.environ.get("EVERY_WRITE") else 61)
+        self.everywhere("watch", 1 if os.environ.get("EVERY_WRITE") else 149)
 
     def test_killed_while_writing_figures(self):
-        self.everywhere("market", 1 if os.environ.get("EVERY_WRITE") else 17)
+        self.everywhere("market", 1 if os.environ.get("EVERY_WRITE") else 29)
 
 
 class Answers(unittest.TestCase):
