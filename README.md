@@ -16,7 +16,7 @@ A research funnel for people who look for great businesses to own for many years
 | **6. Watch** | Share prices on trading days, every new report, the goals | code, then a reader | one message when a share reaches your buy price, a price that follows each report: "provisional" at first, firm once somebody has read it |
 | **7. Loop** | Every day the SEC's list of new reports. Whoever filed goes through the screen again, whether it's on your list or not | code | new names enter the queue by themselves; names that no longer qualify go back or leave, with the reason |
 
-The price of the share plays no part before step 6, and the program doesn't tell a reader what it is.
+What the share costs today plays no part before step 6, and the program doesn't tell a reader. (Step 5 does look at what the market has paid for the company over ten years, and takes the lower of two ways.)
 
 **It never depends on an AI.** Steps 1, 2, 6 and 7 are plain code. Steps 3 to 5 are questions in a queue. With no AI, a used-up limit or no subscription they wait, for a day or for a year, and `jobs` writes them out as files that any AI or any person can answer.
 
