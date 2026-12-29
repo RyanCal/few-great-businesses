@@ -1,6 +1,6 @@
-# The company file, the goals and the scale
+# The files: a company, its goals, the scale, the doors of the screen
 
-One JSON file per company, named TICKER.json. `python3 -m pricetopay add FILE` takes it in; the program works the price out itself. `scale.json` lies in the data folder.
+One JSON file per company, named TICKER.json. `python3 -m pricetopay add FILE` takes it in; the program works the price out itself. `scale.json` and, if you want your own, `screen.json` lie in the data folder. The funnel writes company files itself; this page is for reading them, and for writing one by hand.
 
 Money per share is in the price's currency. Shares of one are fractions (0.10 is 10%). Dates are YYYY-MM-DD. Every figure says which filing it comes from. "Free cash flow" always means operating cash minus equipment minus software minus share pay.
 
@@ -132,13 +132,36 @@ Metrics the code computes, from filings only:
 - **A figure that is missing is never a failed test.** The goal then says "can't be checked in the newest report", a goal met before still counts, and the message says so.
 - When a company comes in, its goals are checked against its last reports, each as it was known on its day, so "two in a row" doesn't start from zero.
 
-The numbers above are only an example. Between two rows the margin is read off the straight line. Confidence is `base_points` plus the points of the goals met now, at most 100. `move_down` must sit below `move_up`, so a company doesn't jump back and forth.
+The numbers above are only an example; `examples/scale.json` is the one the funnel starts with. Between two rows the margin is read off the straight line. Confidence is `base_points` plus the points of the goals met now, at most 100. `move_down` must sit below `move_up`, so a company doesn't jump back and forth.
 
 What happens: every new report updates the figures, then the goals, then the points, then the margin and the buy price. When `move_up` holds, the status becomes `great` by itself, you get one message, and the margin keeps following the points. When `move_down` holds it goes back, with a message.
 
 A smaller margin counts only once the report behind it has been read; a bigger one counts at once.
 
 A goal met on figures that are still held as doubtful counts only after a reader has confirmed them.
+
+## screen.json
+
+The doors of the screen. Without this file the two in `pricetopay/screen.py` count, and [METHOD.md](METHOD.md) explains them. With it, yours replace both. When the file changes, every company goes through again by itself.
+
+```json
+[
+  {"id": "proven", "say": "Proven over ten years", "sums": "ten years", "need": 9, "tests": [
+    {"id": "bad-years",     "say": "years without free cash flow",                    "op": "<=", "value": 1},
+    {"id": "return-middle", "say": "return on capital, the middle year",              "op": ">=", "value": 0.15, "as": "%"},
+    {"id": "debt",          "say": "net debt in years of free cash flow",             "op": "<=", "value": 4}
+  ]}
+]
+```
+
+- `sums` is `ten years` (8 to 11 business years) or `six years` (4 to 6).
+- `need` is how many of the tests have to hold, `must` names those that can't be missed, `sales_from` keeps out companies that sell for less.
+- The tests are `bad-years`, `return-middle`, `return-worst`, `sales-growth`, `fcf-growth`, `debt`, `margin-held`, `new-money` and `margin`. Leave out what you don't want.
+- A door called `proven` leads to the verdict "great" and to its points; any other leads to "becoming great".
+
+## An answer by hand
+
+`jobs` writes each waiting question as a file. At its top stands what is asked and the form of the answer: one JSON object. Put yours in a file and hand it in with `jobs --id 7 --answer answer.json --by me`. Quotes are checked the same way as an AI's; what doesn't stand in the papers is turned away, with the reason.
 
 ## Share prices from a program of your own
 

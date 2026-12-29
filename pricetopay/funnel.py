@@ -98,6 +98,8 @@ def _send(store, cfg, who, best, answers, accession, doors):
         return p if p != was else None
     if listed or was == "list":
         return _listed(store, cfg, who, listed, best, answers, year, body, to, accession)
+    if was == "left" and (year or "") <= (old["year_end"] or ""):       # it left for a reason, and that stands until the next yearly report
+        return None
     if not passed:
         if was in WAITING:
             _close_jobs(store, cik, "it no longer passes the screen")
@@ -291,7 +293,7 @@ def prompt_of(kind, body, words, room):
         g1, g2 = body["sums"]["growth"]
         rules = research.PRICE.replace("{end}", body["sums"]["period_end"]).replace("{g1:.0%}", f"{g1:.0%}").replace("{g2:.0%}", f"{g2:.0%}")
         given = {**head, "in_millions_by_year": body["facts"]["in_millions_by_year"], "last_twelve_months_in_millions": {
-            k: v for k, v in body["sums"].items() if k not in ("multiple", "growth", "accession")}, "what_customers_stay_for": body["judge"]["answers"]["moat"]["say"],
+            k: v for k, v in body["sums"].items() if k not in ("multiple", "growth", "accession", "tags")}, "what_customers_stay_for": body["judge"]["answers"]["moat"]["say"],
             "how_it_goes_on": body["judge"]["answers"]["goes-on"], "limits": body["judge"]["answers"]["limits"], "second_reader": body["challenge"]["against"]}
     if body.get("turned_away"):
         given["turned_away"] = body["turned_away"]

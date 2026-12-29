@@ -380,9 +380,14 @@ def growth_from_record(y):
     return g1, round(FOREVER + .6 * (g1 - FOREVER), 2)
 
 
+MONEY_EARNS = .03
+SPLITS_BACK = 5000              # days: from here on every split is known, so no older report is counted by the share
+
+
 def multiple(y, days, splits, today):
     """What the market paid for a dollar of free cash flow a share: the multiple that was cheaper than three quarters of the last ten
     years, month by month, each against the best year so far. None without five years of prices or of free cash flow."""
+    oldest = (D(today) - timedelta(days=SPLITS_BACK)).isoformat()
     def since(day):
         k = 1.0
         for _, d, ratio in splits:
@@ -391,7 +396,7 @@ def multiple(y, days, splits, today):
         return k
     a_share = {}
     for end, a in y["years"].items():
-        if a.get("shares"):
+        if a.get("shares") and (a.get("shares_filed") or end) >= oldest:
             a_share[end] = screen._fcf(a) / (a["shares"] * since(a.get("shares_filed") or end))
     months = {}
     for d in sorted(days):
@@ -415,7 +420,14 @@ def sums(store, cfg, net, c, y, src=None):
     c["review"] = {"date": store.clock().date().isoformat(), "by": "", "filing": {"form": newest.form, "accession": newest.accession, "period_end": newest.period_end}}
     watch.fetch_reports(store, net, c, newest.accession)
     b = watch.book(store, c, newest.period_end)
-    m = models.measure(b, c)
+    try:
+        m = models.measure(b, c)
+    except figures.Unclear as e:            # some report all they buy in one line, under a name that means software
+        if not str(e).endswith("no yearly figure for equipment") or not b.twelve("software").value:
+            raise
+        c["tags"] = {**c.get("tags", {}), "equipment": figures.FLOWS["software"], "software": []}
+        b = watch.book(store, c, newest.period_end)
+        m = models.measure(b, c)
 
     def got(key, tags=None):
         try:
@@ -425,20 +437,22 @@ def sums(store, cfg, net, c, y, src=None):
             return 0.0
     pre, tax = got("before_tax"), got("tax")
     rate = min(max(tax / pre, 0), .35) if pre > 0 else .21
-    paid, earned = got("interest"), got("interest_income", ["us-gaap:InvestmentIncomeInterest", "us-gaap:InterestIncomeOther", "us-gaap:InvestmentIncomeInterestAndDividend",
-                                                           "us-gaap:InterestAndOtherIncome"])
+    paid, earned = got("interest"), got("interest_income", [f"us-gaap:{x}" for x in (
+        "InvestmentIncomeInterest", "InterestIncomeOther", "InvestmentIncomeInterestAndDividend", "InterestAndDividendIncomeOperating", "InterestAndOtherIncome",
+        "InvestmentIncomeNet", "InvestmentIncomeNonoperating")])
+    earned = earned or MONEY_EARNS * (m["cash"] + m["securities_short"] + m["securities_long"])     # not reported apart: what such money earns
     back = max(0.0, paid - earned) * (1 - rate) if m["net"] < 0 else 0.0       # the debt is taken off by itself, so its interest must not count as well
     days, splits = {}, []
     if src is not None:
         try:
             days = src.closes([t], days=3700, now=store.clock()).get(t, {})
-            splits = src.splits([t], (store.clock().date() - timedelta(days=4000)).isoformat(), store.clock().date().isoformat())
+            splits = src.splits([t], (store.clock().date() - timedelta(days=SPLITS_BACK)).isoformat(), store.clock().date().isoformat())
         except (Offline, OSError):
             days = {}
     today = store.clock().date().isoformat()
     return {"period_end": m["period_end"], "form": m["form"], "accession": newest.accession, "tax_rate": round(rate, 3),
             "interest_put_back": round(back / 1e6, 1), "growth": growth_from_record(y), "multiple": multiple(y, days, splits, today) if days else None,
-            "sales_growth_a_year": _growths(y),
+            "sales_growth_a_year": _growths(y), "tags": c.get("tags", {}),
             **{k: round(m[k] / 1e6, 1) for k in ("sales", "operating_cash", "equipment", "software", "share_pay", "free_cash_flow", "cash", "securities_short",
                                                  "securities_long", "debt_long", "debt_short", "net")}, "diluted_shares": round(m["shares"] / 1e6, 3)}
 
@@ -479,7 +493,7 @@ def company_file(store, cfg, place, body, a, scale):
         "base_points": PROVEN_POINTS if proven else 0,
         "goals": [{"id": f"own-{i + 1}", "say": x["say"], "kind": "read", "question": x["question"], "where": x["where"], "must": True, "points": 0,
                    "lost_when": {"op": "<", "value": 1, "times": 1}, "note": f"when it came in: “{x['quote'][:160]}”"} for i, x in enumerate(body["judge"]["goals"][:2])],
-        "events": [], "tags": {}, "notes": f"funnel {body['key']}"}
+        "events": [], "tags": s.get("tags", {}), "notes": f"funnel {body['key']}"}
 
 
 PROVEN_POINTS = 20          # ten years of proof count as much as two tests of the last six

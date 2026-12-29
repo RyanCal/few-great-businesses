@@ -6,6 +6,11 @@ timezone = "Europe/Berlin"
 quiet = ["21:30", "08:00"]             # no messages in between
 yearly_return = 0.09                   # what you ask of your money, a year
 
+[market]                               # the funnel. Turn it off and only the companies you `add` yourself are watched
+on = true
+a_day = 2                              # how many companies a day begin a first reading. 0 stops new readings, and everything waits
+# look_again = { no = 3, good = 1, "no limits" = 1 }    # after how many yearly reports a company that was turned down is read again
+
 [prices]
 source = "file"                        # a CSV you fill yourself: ticker,day,close
 file = "prices.csv"
@@ -33,8 +38,9 @@ price = 0.20
 restated = 0.02
 shares = 0.08
 
-# Who reads the reports. Each is a command that takes the question on its input and prints the answer.
-# The first one that answers does the job. With none, reports wait for you: see `jobs`.
+# Who reads. Each is a command that takes a question on its input and prints the answer. The first one that answers does the
+# job, and the second reader of a case is another one than the first, if you name two. With none, everything waits for you: see `jobs`.
 # [[readers]]
 # name = "claude"
 # command = ["claude", "-p", "--tools", ""]
+# for = ["read", "judge", "challenge", "price"]     # only some of the questions; without this line, all of them

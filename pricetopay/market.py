@@ -257,9 +257,9 @@ class Market:
                 self.save(cik, y, why)
                 if done % 1000 == 0:
                     say(f"{done} of {len(rows)} companies read")
-        self.mark("loaded", day)
         if not self.mark("last day"):
             self.mark("last day", (D(day[:10]) - timedelta(days=2)).isoformat())      # the bulk file is made at night: look at the days around it again
+        self.mark("loaded", day)        # last of all: a program stopped before this line loads again
         path.unlink()
         return len(rows)
 
@@ -267,7 +267,9 @@ class Market:
 
     def new_days(self, net):
         """Go through the SEC's daily lists since the last one seen, and note who filed a report."""
-        last, today, n = D(self.mark("last day") or self.stamp[:10]), self.clock().date(), 0
+        if not self.mark("last day"):   # never without a day to go on from: the list of today comes tonight
+            self.mark("last day", (self.clock().date() - timedelta(days=2)).isoformat())
+        last, today, n = D(self.mark("last day")), self.clock().date(), 0
         quarters = sorted({(d.year, (d.month + 2) // 3) for d in (last + timedelta(days=k) for k in range((today - last).days + 1))})
         for y, q in quarters:
             folder = f"{DAYS}/{y}/QTR{q}"

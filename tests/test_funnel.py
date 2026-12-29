@@ -241,6 +241,25 @@ class Whole(unittest.TestCase):
 
 
 class Loop(unittest.TestCase):
+    def test_who_left_stays_left_until_the_next_yearly_report(self):
+        w = begin(world("QFEN", "BRIN"))
+        w.read()
+        w.go("2027-02-24")
+        w.run()
+        w.go("2028-02-24")
+        w.run()
+        self.assertEqual(at(w, "BRIN"), "left")
+        said = why(w, "BRIN")
+        funnel.screen_one(w.store, w.cfg, w.market, funnel.screen.DOORS, 9900000002)      # the same figures once more
+        self.assertEqual((at(w, "BRIN"), why(w, "BRIN")), ("left", said))
+
+    def test_the_market_never_stands_without_a_day_to_go_on_from(self):
+        w = begin(world("QFEN"))
+        w.market.db.execute("DELETE FROM mark WHERE name='last day'")
+        w.go("2027-02-24")
+        w.market.new_days(w.sec)
+        self.assertIsNotNone(w.market.mark("last day"))
+
     def test_a_year_of_reports_brings_one_in_and_sends_others_back(self):
         w = begin(world())
         w.left = 9
@@ -536,6 +555,18 @@ class Sums(unittest.TestCase):
             days[d] = 200.0 if d < "2022-06-10" else 50.0
         self.assertEqual(research.multiple(y, days, [("X", "2022-06-10", 4.0)], "2026-12-15"), 20)
         self.assertIsNone(research.multiple(y, dict(list(days.items())[:50]), [], "2026-12-15"))
+        y["years"]["2011-12-31"] = {"operating_cash": 90e6, "shares": 1e6, "shares_filed": "2012-02-20"}       # in shares from before a split nobody asked about
+        self.assertEqual(research.multiple(y, days, [("X", "2022-06-10", 4.0)], "2026-12-15"), 20)
+
+    def test_equipment_that_a_company_reports_as_software(self):
+        class Named(Firm):
+            def facts(self, f):
+                return [(tag.replace("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsForSoftware"), *rest) for tag, *rest in super().facts(f)]
+        w = begin(world(extra=[Named(98, "SOFT", "Soft Name", {}, says=demo.firms()[0].says), Firm(99, "HARD", "Hard Name", {}, says=demo.firms()[0].says)]))
+        w.read()
+        c = w.store.company("SOFT")
+        self.assertIn("us-gaap:PaymentsForSoftware", c["tags"]["equipment"])
+        self.assertEqual((c["tags"]["software"], c["review"]["start"]), ([], w.store.company("HARD")["review"]["start"]))
 
     def test_interest_goes_back_in_only_with_net_debt(self):
         w = begin(world(extra=[Firm(99, "DEBT", "Debt Works", {2014: {"debt": 600}}, says=demo.firms()[0].says)]))
