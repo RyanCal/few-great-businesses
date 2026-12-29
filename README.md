@@ -60,6 +60,7 @@ Keep that folder private. If you make it a private git repository and set `git =
 | `jobs --id 7 --answer answer.json --by me` | Takes an answer back in |
 | `add FILE` | Puts a company of your own on the list, with a file you wrote ([FORMAT.md](docs/FORMAT.md)) |
 | `accept TICKER` | Says yes to a report the watch left to you |
+| `overrule TICKER` | When the second reader turned a company down and the first one convinces you: sends it on to its price. Not past an open question about honesty |
 | `clear TICKER` | Says that a sudden fall was real and no split |
 | `check` | Works out every price again from the stored reports and compares |
 | `run --all` | Does everything that code does, now |

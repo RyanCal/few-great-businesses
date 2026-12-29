@@ -412,7 +412,27 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
         reason = "; ".join([f"{q.replace('-', ' ')}: {answers[q]['say']}" for q in no if q.replace("-", " ") not in blank] + ([f"not shown in the papers: {', '.join(blank)}"] if blank else []))
         note["judged"]["reason"] = reason
         move(store, cik, t, p["name"], "no", f"{research.VERDICTS[v]}. {reason}", body=note)
+        if kind == "challenge" and len(no) == 1 and no != ["honest"]:
+            store.say(f"split:{cik}:{year}", f"{p['name']}: the two readers don't agree. The first would own it, the second says no to one question of six, {reason}\n"
+                      f"It counts as turned down until its next yearly report. `why {t}` shows both sides. If the first one convinces you, `overrule {t}` sends it on to its price.")
         return "turned down: " + v
+
+
+def overrule(store, ticker):
+    """You have read both sides and take the first reader's: the company goes on to its price. Returns what happened, in words."""
+    p = store.one("SELECT * FROM place WHERE ticker=?", ticker)
+    j = p and store.one("SELECT * FROM job WHERE key=? AND state='done'", f"challenge:{p['cik']}:{p['year_end']}")
+    judged = body_of(p).get("judged") or {}
+    if not j or p["place"] != "no" or judged.get("year_end") != p["year_end"] or not json.loads(j["body"]).get("judge"):
+        return f"{ticker} hasn't been turned down by a second reader this year, so there is nothing to overrule"
+    body, result = json.loads(j["body"]), json.loads(j["result"])
+    if any(f["question"] == "honest" for f in result["falls"]):
+        return f"{ticker} fell over an open question about honesty. This program doesn't go past that: write its file by hand if you want to follow it (docs/FORMAT.md)"
+    body.update(challenge={k: result[k] for k in ("falls", "reason", "against")}, by={**body.get("by", {}), "challenge": f"{result['by']}, overruled by you"})
+    with store.whole():
+        store.add_job(f"price:{p['cik']}:{p['year_end']}", "price", ticker, {k: x for k, x in body.items() if k not in ("sums", "checked", "turned_away")})
+        move(store, p["cik"], ticker, p["name"], "price", f"you overruled the second reader, who said: {'; '.join(f['say'] for f in result['falls'])}")
+    return f"{p['name']} waits for its price"
 
 
 def _settled(store, job, kind):

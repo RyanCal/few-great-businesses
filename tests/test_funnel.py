@@ -484,6 +484,22 @@ class Review(unittest.TestCase):
             w.read()
             self.assertEqual(at(w, "QFEN"), "yours")
 
+    def test_two_readers_who_disagree_and_the_owner(self):
+        w = begin(world("QFEN"))
+        self.judge(w, lambda a: a.update(verdict="falls", falls=[{"question": "management", "say": "they borrow to buy shares", "quote": w.firms[0].says["moat"].split(". ")[0]}]), "A first reader has called")
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "no")
+        self.assertTrue([m for m in w.messages() if "`overrule QFEN`" in m and "they borrow" in m])
+        self.assertIn("waits for its price", funnel.overrule(w.store, "QFEN"))
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "list")
+        self.assertIn("overruled by you", w.store.company("QFEN")["review"]["by"])
+        self.assertIn("nothing to overrule", funnel.overrule(w.store, "QFEN"))
+        w = begin(world("TSLY"))                # a suit over its accounts
+        w.read()
+        self.assertIn("honesty", funnel.overrule(w.store, "TSLY"))
+        self.assertEqual(at(w, "TSLY"), "no")
+
     def test_3_amounts_in_the_wrong_unit(self):
         for part in ("steps", "debt"):
             w = begin(world("QFEN"))

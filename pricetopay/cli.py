@@ -384,6 +384,13 @@ def cmd_accept(cfg, store, a):
     return 0
 
 
+def cmd_overrule(cfg, store, a):
+    """Send a company on to its price although the second reader said no: you have read both sides."""
+    print(funnel.overrule(store, a.ticker))
+    export(cfg, store)
+    return 0
+
+
 def cmd_clear(cfg, store, a):
     """Tell the watch that a sudden move in a share price was real, and no split."""
     store.mark(f"doubt:{a.ticker}", "")
@@ -553,7 +560,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, fn in (("start", cmd_start), ("funnel", cmd_funnel), ("why", cmd_why), ("run", cmd_run), ("read", cmd_read), ("add", cmd_add), ("status", cmd_status),
                      ("history", cmd_history), ("jobs", cmd_jobs), ("health", cmd_health), ("check", cmd_check),
-                     ("explain", cmd_explain), ("accept", cmd_accept), ("clear", cmd_clear), ("backup", cmd_backup), ("demo", cmd_demo)):
+                     ("explain", cmd_explain), ("accept", cmd_accept), ("overrule", cmd_overrule), ("clear", cmd_clear), ("backup", cmd_backup), ("demo", cmd_demo)):
         p = sub.add_parser(name, help=(fn.__doc__ or "").split("\n")[0], description=fn.__doc__)
         p.set_defaults(fn=fn)
         if name == "run":
@@ -566,7 +573,7 @@ def main(argv=None):
             p.add_argument("files", nargs="+")
             p.add_argument("--rates", action="store_true", help="fetch the interest rates again first")
             p.add_argument("--back", action="store_true", help="take a file that stands on an older report than the watch does")
-        if name in ("history", "explain", "accept", "clear", "why"):
+        if name in ("history", "explain", "accept", "overrule", "clear", "why"):
             p.add_argument("ticker", type=str.upper)
         if name == "accept":
             p.add_argument("--by", default="the owner")

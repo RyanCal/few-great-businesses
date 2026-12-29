@@ -78,7 +78,7 @@ The reader doesn't hand out the verdict. Rules do:
 | One of the first four is a no, or an open question about honesty | good | turned down, asked again after the next yearly report |
 | Two or more | no | turned down, asked again after three yearly reports |
 
-The second reader gets the case and the same papers, and the task to break it. An answer falls only with a quote that shows why. What falls counts as a no, and the rules draw the verdict again. Doubt goes against the company: when the second reader says that the case falls and can't show the place, nothing goes on by itself, and it's left to you.
+The second reader gets the case and the same papers, and the task to break it. An answer falls only with a quote that shows why. What falls counts as a no, and the rules draw the verdict again. Arguments that turn nothing around are no fall. They're kept as what speaks against owning it. When just one of the first five questions falls, the two readers simply disagree: the company is turned down, and you get a message with both sides and can `overrule`. Doubt goes against the company: when the second reader says that the case falls and can't show the place, nothing goes on by itself, and it's left to you.
 
 Banks, lenders, insurers, shells, property and royalty trusts are set aside here without a reading: free cash flow doesn't measure them. So are foreign companies whose shares trade as certificates (ADS), because no figure tells the program how many shares one stands for, and companies that report in a currency for which the European Central Bank gives no rate.
 
