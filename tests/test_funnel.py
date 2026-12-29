@@ -558,10 +558,11 @@ class Sums(unittest.TestCase):
         y["years"]["2011-12-31"] = {"operating_cash": 90e6, "shares": 1e6, "shares_filed": "2012-02-20"}       # in shares from before a split nobody asked about
         self.assertEqual(research.multiple(y, days, [("X", "2022-06-10", 4.0)], "2026-12-15"), 20)
 
-    def test_equipment_that_a_company_reports_as_software(self):
+    def test_figures_under_a_rarer_name_are_found(self):
         class Named(Firm):
             def facts(self, f):
-                return [(tag.replace("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsForSoftware"), *rest) for tag, *rest in super().facts(f)]
+                other = {"PaymentsToAcquirePropertyPlantAndEquipment": "PaymentsForSoftware", "ShareBasedCompensation": "StockOptionPlanExpense"}
+                return [(other.get(tag, tag), *rest) for tag, *rest in super().facts(f)]
         w = begin(world(extra=[Named(98, "SOFT", "Soft Name", {}, says=demo.firms()[0].says), Firm(99, "HARD", "Hard Name", {}, says=demo.firms()[0].says)]))
         w.read()
         c = w.store.company("SOFT")

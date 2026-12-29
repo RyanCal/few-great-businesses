@@ -1,5 +1,5 @@
 #!/bin/bash
-# Puts the watch on this machine's own timers (systemd, user level). Nothing else is installed.
+# Puts the funnel and the watch on this machine's own timers (systemd, user level). Nothing else is installed.
 #   ops/install.sh /path/to/config.toml          turn on
 #   ops/install.sh --off                         turn off (data stays)
 set -euo pipefail
@@ -38,9 +38,9 @@ RandomizedDelaySec=60
 WantedBy=timers.target
 U
 }
-unit price-to-pay-run    run    $'OnCalendar=*:0/30'          "Price to Pay: prices, reports, rates, messages" 1500
-unit price-to-pay-read   read   $'OnCalendar=*:17'            "Price to Pay: let a reader work through new reports" 3300
-unit price-to-pay-health health $'OnCalendar=*-*-* 09:20:00\nOnCalendar=*-*-* 17:20:00' "Price to Pay: is the watch itself alive" 300
+unit price-to-pay-run    run    $'OnCalendar=*:0/30'          "Price to Pay: the market's new reports, prices, rates, messages" 1500
+unit price-to-pay-read   read   $'OnCalendar=*:17'            "Price to Pay: let a reader work through the queue" 3300
+unit price-to-pay-health health $'OnCalendar=*-*-* 09:20:00\nOnCalendar=*-*-* 17:20:00' "Price to Pay: is the program itself alive" 300
 unit price-to-pay-backup backup $'OnCalendar=*-*-* 18:40:00'  "Price to Pay: daily copies" 600
 systemctl --user daemon-reload
 for n in "${names[@]}"; do systemctl --user enable --now "$n.timer"; done

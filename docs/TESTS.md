@@ -1,13 +1,37 @@
 # What was tested, and what failed
 
-Last run: December 28, 2026. These tests ask one thing: does the watch copy figures correctly, do its sums, and lose nothing? They don't ask whether its prices make money. Nobody has shown that they do.
+Last run: December 29, 2026. These tests ask one thing: does the program copy figures correctly, do its sums, follow its own rules, and lose nothing? They don't ask whether its verdicts are right or its prices make money. Nobody has shown that they do.
 
-You can run the first two yourself. The others need a few hundred megabytes of reports from the SEC and were run by the authors.
+You can run the first two yourself. The others need the SEC's data (1.5 GB for the whole market) or an AI, and were run by the authors.
+
+## The funnel: steps 1 to 5, and the loop
 
 | Test | Result |
 |---|---|
-| `python3 -m unittest`: 162 tests with invented companies, no network | all pass |
-| `python3 -m pricetopay demo`: two years of one invented company | runs through |
+| `python3 -m unittest`: {{N}} tests with invented companies, {{F}} of them for the funnel, no network | all pass |
+| `python3 -m pricetopay demo`: 30 invented companies through all seven steps, over sixteen months | runs through in about five seconds; one enters the list because of a new report, one drops out of the queue, one leaves the list |
+| The real market: 7,930 companies from the SEC's file, read and screened | 6,583 have yearly figures; about seven minutes. 542 pass a door, 280 miss by one test, 2,498 fail, 4,610 can't be checked. Every one has its reason |
+| The same screen against our own earlier one, made with other code: 3,500 companies, 198 names | the new code gives 198 names too. 195 are the same; the three that went were mistakes of the *old* code, the three that came had been overlooked by it. On the old code's own figures the ten-year door gives exactly its 144 names |
+| A real year of the loop, replayed by filing date | 168 new names in, 128 out, 368 still in with a new yearly report; over half of it in February and March |
+| Six real companies that we had judged by hand, drawn by lot before the program was written, read by an AI that knew nothing of our verdicts | the same side six times out of six: three great, three turned down. More about it below |
+| The program killed at every single write to its databases, {{W}} places, in a story of three years | ends in the same state every time. Four places didn't, at first |
+| The screen, the reading and the price with the AI switched off, and with one that answers nonsense | everything waits, nothing gets lost; what can't show its quote isn't believed |
+
+### Six real companies, read blind
+
+We had worked through these six by hand weeks before: three great ones with a price, three turned down. The lot chose them before the first line of the funnel was written, and nothing was tuned on them. The reader was a mid-sized AI model, without web access, with nothing but the papers.
+
+- **Verdicts:** all three great ones came out great, all three others were turned down, each for a reason that also stands in our own notes. Two of the three we had called "good, not great"; the program was harsher and called them "no".
+- **Prices:** the first run showed three mistakes of the program. A share split from before the ten years made one market multiple far too low. One company books all its purchases under a name that means software, so its price was left to a person. And what spare money earns wasn't taken out, although the method says so. All are fixed. {{BLIND}}
+- **What that means:** two careful people don't agree within 10% on a price either. The program's middle case follows the company's own record by a fixed rule, and a reader can move it by 2 points at most. Against our own 33 worked-out cases that rule is neither too high nor too low in the middle, but single prices differ by a tenth to a third, both ways. Take a price from it as a place to start, look at the three cases with `explain`, and write your own.
+
+It's six companies. That shows the machinery works from end to end; it doesn't show how often it's wrong. And an AI may know these companies from its training: see [OTHERS.md](OTHERS.md) for what others found about that.
+
+## The watch: step 6
+
+| Test | Result |
+|---|---|
+| `python3 -m pricetopay demo --watch`: two years of one invented company | runs through |
 | 26 real companies, their reports since 2018, one after the other as if they had just come out | 769 of 769 taken as the right report, in the right order |
 | The same 26 companies, prices worked out by hand and by a second program beforehand | all 26 come out the same |
 | 8,986 figures behind those reports, traced back | every one stands in the data file of the report it is said to come from, with the same dates and amount; every twelve months add up to twelve months; the 60 names they stand under were read through one by one |
@@ -21,7 +45,7 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 | Share prices for 26 companies from two brokers at the same moment, on a trading day | 26 of 26 there, at most 0.22% apart |
 | Three reviewers who had not written it, one after the other, told to break it | 59 faults found (22, then 14, then 23 in odder corners), all fixed, nearly all with a test of their own |
 
-## The replay
+### The replay
 
 26 companies (ordinary ones, three insurers, a broker, a foreign one that reports in euros, three that invest far more than they need to keep going). For each, the watch was put back to the first report it could read, then given every later report at the minute it came out, one run after each, with somebody saying yes to each.
 
@@ -41,13 +65,13 @@ You can run the first two yourself. The others need a few hundred megabytes of r
 
 Companies change the names of their figures without notice. When that happens again, you get a message and a held price, not a wrong one. Then you add the new name under `tags` in the company's file.
 
-## AI switched off, and the program killed
+### AI switched off, and the program killed
 
 A made-up year was played 60 times with no reader answering, a different start each time, and with the program killed at random. After each, every report had its price, every report waited in the queue with its age, and everything was worked through once a reader came back. The kill test then stopped the program after each single write to the database, one after the other, and started it again: the end was the same as without a kill.
 
-## What the reviewers found
+### What the reviewers found
 
-Three reviewers got the code and the instruction to break it. They found 59 faults. The worst ones, so that you know what kind of mistake to expect from a program like this:
+Three reviewers got the code of the watch and the instruction to break it. They found 59 faults. The worst ones, so that you know what kind of mistake to expect from a program like this:
 
 - A correction of an old report could mark a newer, unread report as read.
 - A company file from before a share split, added again after it, gave a price twice too high.
@@ -60,14 +84,16 @@ Three reviewers got the code and the instruction to break it. They found 59 faul
 
 All are fixed and each has a test. There will be others.
 
-## What no test found
+### What no test found
 
 After all of this, somebody who checked other companies by hand noticed that debt had counted twice in the starting figures we had written ourselves: once through the interest a company pays, once when the debt was taken off. Nine of our 26 prices were 1% to 14% too low. The program had worked them out faithfully, because the mistake was in the files it was given. `add` now gives a hint when a file looks like that. It is the best example we have of what these tests can't do: they show that sums are right, not that the thinking behind them is.
 
 ## Never tested
 
+- **Whether the verdicts are right.** That takes ten years.
 - **Whether the prices are any good.** A test on old share prices would mostly show how well the companies were picked with today's knowledge, so we didn't run one.
 - A whole real quarter, with nobody watching. The first reports come in January 2027.
 - A real split, spin-off or merger while the watch runs.
 - Companies outside the SEC's system, and foreign ones that send half-year results as letters: the letters are found and queued, but no sum is made from them.
-- Banks, property companies, mining, oil. The three models don't fit them.
+- Banks, property companies, mining, oil. The three models don't fit them, and the funnel sets them aside.
+- A whole real year of the funnel with nobody watching.

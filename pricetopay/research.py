@@ -410,6 +410,44 @@ def multiple(y, days, splits, today):
     return round(quantiles(seen, n=4)[0], 2) if len(seen) >= 60 else None
 
 
+# Rarer names, tried one after the other when a report has none of the usual ones. The one that worked goes into the company's file.
+OTHER_NAMES = {
+    "equipment": [["us-gaap:PaymentsToAcquireOtherPropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireOtherProductiveAssets", "us-gaap:PaymentsForCapitalImprovements",
+                   "ifrs-full:PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets"], figures.FLOWS["software"]],
+    "share_pay": [["us-gaap:AllocatedShareBasedCompensationExpense", "us-gaap:StockOptionPlanExpense",
+                   "ifrs-full:ExpenseFromSharebasedPaymentTransactionsInWhichGoodsOrServicesReceivedDidNotQualifyForRecognitionAsAssets"]]}
+CLASS_A = {"us-gaap:StatementClassOfStockAxis": "us-gaap:CommonClassAMember"}
+
+
+def _measured(store, c, period_end):
+    """The last twelve months, with a rarer name for a figure where the usual ones aren't there. Unclear when that doesn't help."""
+    tried = {k: list(v) for k, v in OTHER_NAMES.items()}
+    while True:
+        b = watch.book(store, c, period_end)
+        try:
+            return b, models.measure(b, c)
+        except figures.Unclear as e:
+            key = next((k for k in tried if str(e).endswith(f"figure for {k}")), None)
+            if key and tried[key]:
+                names = tried[key].pop(0)
+                c["tags"] = {**c.get("tags", {}), key: names, **({"software": []} if names is figures.FLOWS["software"] else {})}
+            elif "no diluted share count" in str(e) and "shares" not in c.get("tags", {}) and _class_a_counts_all(b):
+                c["tags"] = {**c.get("tags", {}), "shares": [{"tag": figures.SHARES[0], "dims": CLASS_A}]}
+            else:
+                raise
+
+
+def _class_a_counts_all(b):
+    """Several classes of share, and the count of class A holds the others too: only then do count and profit a share give the whole profit."""
+    try:
+        k = figures.Book(b.reports, {**b.tags, "shares": [{"tag": figures.SHARES[0], "dims": CLASS_A}],
+                                     "earnings_a_share": [{"tag": "us-gaap:EarningsPerShareDiluted", "dims": CLASS_A}]}, b.currency)
+        whole = k.twelve("net_profit").value
+        return whole > 0 and abs(k.shares().value * k.twelve("earnings_a_share").value / whole - 1) < .04
+    except (figures.Unclear, ZeroDivisionError):
+        return False
+
+
 def sums(store, cfg, net, c, y, src=None):
     """What the code can say before anybody is asked: the last twelve months from the newest report, and the record."""
     t = c["ticker"]
@@ -419,15 +457,7 @@ def sums(store, cfg, net, c, y, src=None):
         raise figures.Unclear("the SEC lists no report of the last year")
     c["review"] = {"date": store.clock().date().isoformat(), "by": "", "filing": {"form": newest.form, "accession": newest.accession, "period_end": newest.period_end}}
     watch.fetch_reports(store, net, c, newest.accession)
-    b = watch.book(store, c, newest.period_end)
-    try:
-        m = models.measure(b, c)
-    except figures.Unclear as e:            # some report all they buy in one line, under a name that means software
-        if not str(e).endswith("no yearly figure for equipment") or not b.twelve("software").value:
-            raise
-        c["tags"] = {**c.get("tags", {}), "equipment": figures.FLOWS["software"], "software": []}
-        b = watch.book(store, c, newest.period_end)
-        m = models.measure(b, c)
+    b, m = _measured(store, c, newest.period_end)
 
     def got(key, tags=None):
         try:
@@ -437,7 +467,8 @@ def sums(store, cfg, net, c, y, src=None):
             return 0.0
     pre, tax = got("before_tax"), got("tax")
     rate = min(max(tax / pre, 0), .35) if pre > 0 else .21
-    paid, earned = got("interest"), got("interest_income", [f"us-gaap:{x}" for x in (
+    paid = got("interest") or got("interest", [f"us-gaap:{x}" for x in ("InterestExpenseBorrowings", "InterestExpenseLongTermDebt", "InterestAndDebtExpense", "InterestPaidNet")])
+    earned = got("interest_income", [f"us-gaap:{x}" for x in (
         "InvestmentIncomeInterest", "InterestIncomeOther", "InvestmentIncomeInterestAndDividend", "InterestAndDividendIncomeOperating", "InterestAndOtherIncome",
         "InvestmentIncomeNet", "InvestmentIncomeNonoperating")])
     earned = earned or MONEY_EARNS * (m["cash"] + m["securities_short"] + m["securities_long"])     # not reported apart: what such money earns

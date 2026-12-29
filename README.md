@@ -81,7 +81,7 @@ The first one that answers does the job. With two, the second reader of a case i
 
 A reader runs in an empty folder, without your keys, and only answers. What it says is checked: every quote has to stand in the papers, an amount has to stand in its quote, growth can move only 2 points from what the company's own record gives, and the low case can't be friendlier than a fixed limit. An answer that can't show its place goes back twice, and after that it counts as "not shown". The papers go to whoever runs the model; nothing about you does.
 
-How much gets read is yours to set. `a_day` under `[market]` says how many companies a day begin a first reading; the ones with the most tests held come first. {{COST}}
+How much gets read is yours to set. `a_day` under `[market]` says how many companies a day begin a first reading; the ones with the most tests held come first. A company takes one to three questions of about 40,000 tokens each, half a minute apiece: one when the first reader turns it down, three when it gets a price. At two companies a day that makes 120 to 180 questions a month. 542 companies passed our last screen of the real market (some of them banks and the like, which take none), so the first round needs about nine months at that pace. After it, about 170 new names a year come in and earlier ones fall due for another reading: some 60 questions a month, more than half of them for the yearly reports of February and March. Each company on your list adds one short question per report.
 
 ## What it rests on
 
