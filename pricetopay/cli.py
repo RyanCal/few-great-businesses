@@ -28,6 +28,13 @@ def scale_of(cfg):
     return scale
 
 
+def first_scale(cfg):
+    """The scale that comes with the program, until you put your own in the data folder."""
+    p = cfg["data"] / "scale.json"
+    if not p.exists():
+        p.write_text((Path(__file__).parent.parent / "examples" / "scale.json").read_text())
+
+
 def market_of(cfg, store):
     return market.Market(cfg["data"], store.clock)
 
@@ -52,6 +59,7 @@ def cmd_start(cfg, store, a):
         print(f"The whole market is off. Set `on = true` under [market] in {cfg['file']}.")
         return 2
     print(DISCLAIMER + "\n")
+    first_scale(cfg)
     net, m, scale = watch.net_for(cfg), market_of(cfg, store), scale_of(cfg)
     goals.new_scale(store, cfg, scale)
     if rates.average(store, "treasury_10y", 30) is None:

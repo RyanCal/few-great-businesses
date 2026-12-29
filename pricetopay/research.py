@@ -466,7 +466,7 @@ def company_file(store, cfg, place, body, a, scale):
     return {
         "format": 1, "ticker": place["ticker"], "name": body["company"], "cik": place["cik"], "status": "great" if proven else "becoming", "model": "free-cash-flow",
         "report_currency": body["currency"], "price_currency": "USD", "round_to": 5 if start * 20 > 75 else 1, "why": a["why"],
-        "review": {"date": today, "by": f"{body['by']['price']}, after {body['by']['judge']} and {body['by']['challenge']}, checked by code",
+        "review": {"date": today, "by": " and ".join(dict.fromkeys(body["by"][k] for k in KINDS)) + ", checked by code",
                    "filing": {"form": s["form"], "accession": s["accession"], "period_end": s["period_end"]},
                    "start": round(start, 4), "net": round(net, 4), "start_why": "the last twelve months" + (" with the steps below" if steps else ", taken as they are"),
                    "adjustments": steps, "net_adjustments": a["debt"]},

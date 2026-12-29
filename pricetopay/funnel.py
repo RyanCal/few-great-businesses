@@ -346,8 +346,8 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
             note["judged"]["reason"] = reason
             move(store, cik, t, p["name"], nxt, f"{research.VERDICTS[v]} to the {'first' if kind == 'judge' else 'second'} reader too: {reason}".replace("first reader too", "first reader"), body=note)
             return nxt
-        blank = [q.replace("-", " ") for q in no if not answers[q]["say"]]
-        reason = "; ".join([f"{q.replace('-', ' ')}: {answers[q]['say']}" for q in no if answers[q]["say"]] + ([f"not shown in the papers: {', '.join(blank)}"] if blank else []))
+        blank = [q.replace("-", " ") for q in no if answers[q]["ok"] is None or not answers[q]["say"]]
+        reason = "; ".join([f"{q.replace('-', ' ')}: {answers[q]['say']}" for q in no if q.replace("-", " ") not in blank] + ([f"not shown in the papers: {', '.join(blank)}"] if blank else []))
         note["judged"]["reason"] = reason
         move(store, cik, t, p["name"], "no", f"{research.VERDICTS[v]}. {reason}", body=note)
         return "turned down: " + v

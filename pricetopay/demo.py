@@ -52,20 +52,26 @@ def firms():
     return L
 
 
+def cli_scale(cfg):
+    from .cli import first_scale, scale_of
+    first_scale(cfg)
+    return scale_of(cfg)
+
+
 class Play:
     """The invented market with a clock, the program's own database, and a reader that can be out of reach."""
 
-    def __init__(self, folder=None, at="2026-12-01"):
+    def __init__(self, folder=None, at="2026-12-01", market_of=None):
         self.at = datetime.fromisoformat(at + "T15:00:00+00:00")
         self.folder = Path(folder or tempfile.mkdtemp())
         self.cfg = config.load(self.folder / "config.toml")
         self.cfg["market"].update(on=True, a_day=20)
         self.cfg["contact"] = "me@example.com"
-        self.firms = firms()
+        self.firms = market_of or firms()
         self.sec, self.prices = SEC(self.firms, self.clock), Prices(self.firms)
         self.store = Store(self.cfg["data"] / "watch.db", clock=self.clock)
         self.market = market.Market(self.cfg["data"], self.clock)
-        self.scale = json.loads((Path(__file__).parent.parent / "examples" / "scale.json").read_text())
+        self.scale = cli_scale(self.cfg)
         self.left = 10 ** 9                 # questions the reader still answers before its limit is reached
         self._answer = answer(self.firms)
         self.said = 0
