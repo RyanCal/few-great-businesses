@@ -20,7 +20,16 @@ PLACES = {              # in the order of the funnel, with the words for the ove
     "challenge": "waits for the second reader", "price": "waits for its price", "yours": "left to you", "no": "read and turned down",
     "list": "on the list", "left": "left the list", "gone": "no longer at the SEC"}
 WAITING = ("judge", "challenge", "price")
+OPEN = (*WAITING, "yours")
 GONE_AFTER = 13                              # days a company has to be missing from the SEC's list
+KINDS_ASKED = research.KINDS
+FRESH = 7                                    # days after which a question that waited is made anew, with the papers of that day
+LOOK_OVER = 30                               # days after which those in the funnel and on the list go through the screen without a new report
+BIG_STEPS, BIG_DEBT = .5, 3                  # what a reader may move by itself: half the free cash flow, three years of it in debt
+
+
+class Aside(Exception):
+    """This company can't be measured here, whatever a reader says. The message says why."""
 
 
 # -- places --------------------------------------------------------------------------------------------------------------
@@ -101,20 +110,23 @@ def _send(store, cfg, who, best, answers, accession, doors):
     if was == "left" and (year or "") <= (old["year_end"] or ""):       # it left for a reason, and that stands until the next yearly report
         return None
     if not passed:
-        if was in WAITING:
+        if was in OPEN:
             _close_jobs(store, cik, "it no longer passes the screen")
-            return to(where, f"it was waiting for the readers, and its new report changes that: {best['reason']}")
+            return to(where, f"it was waiting to be read, and that is over: {best['reason']}")
         return to(where, best["reason"], body={"doors": say})
     if was in WAITING:
         if year and old["year_end"] and year > old["year_end"]:              # a whole new year: the reading starts over with it
             _close_jobs(store, cik, "a newer yearly report is in")
             _queue(store, cik, t, year, {"name": name})
             return to("judge", f"{word}: {best['reason']}. A new yearly report came in while it was waiting, so the reading starts again")
+        store.run("UPDATE place SET rank=?, door=? WHERE cik=?", rank, door, cik)       # it stays, at its present place in the queue
         return None
     if was == "other" or was == "yours" and (year or "") <= (old["year_end"] or ""):       # a new report alone changes nothing here
         return None
     judged = body.get("judged")
-    if judged and year and years_between(judged["year_end"], year) < cfg["market"]["look_again"].get(judged["verdict"], 1):
+    if was == "yours":
+        _close_jobs(store, cik, "a newer yearly report is in")
+    if judged and judged["verdict"] in ("no", "good", "no limits") and year and years_between(judged["year_end"], year) < cfg["market"]["look_again"].get(judged["verdict"], 1):
         return to("no", f"{research.VERDICTS[judged['verdict']]}: {judged['reason']}")
     _queue(store, cik, t, year, {"name": name})
     return to("judge", f"{word}: {best['reason']}")
@@ -126,16 +138,31 @@ def years_between(a, b):
 
 def _listed(store, cfg, who, c, best, answers, year, body, to, accession):
     """A company on the list. The watch moves its price; the screen says whether it still belongs there."""
+    old = place(store, who["cik"])
     if c is None:                       # taken off by hand
         return to("left", "you took it off the list")
-    result = None if place(store, who["cik"]) else "list"
+    ours = str(c.get("notes", "")).startswith("funnel")
+    if old and old["place"] == "price" and ours:
+        return None                     # it has just come onto the list, and the job that put it there still has to end
+    if old and old["place"] in OPEN:
+        _close_jobs(store, who["cik"], "it is on the list already")
+    result = None if old and old["place"] == "list" else "list"
+    if answers and all(a.get("old") for a in answers):          # it has stopped reporting: no price can be trusted any more
+        reason = f"{best['reason']}, and none has come since"
+        c["status"] = "out"
+        store.save_company(c)
+        _off(store, c, reason, f"silent:{who['cik']}:{best['reason'][-10:]}")
+        return to("left", reason)
     seen = body.get("weak", [])
     weak = best["result"] == screen.FAILED
     if year and weak and year not in seen:
         seen = (seen + [year])[-2:]
     elif year and best["result"] in (screen.PASSED, screen.NEAR):
         seen = []
-    if len(seen) >= 2:
+    if len(seen) >= 2 and not ours:     # you put it there, so you take it off
+        if c.get("model") == "free-cash-flow":
+            store.say(f"weak:{who['cik']}:{year}", f"{c['name']} has failed the screen in two yearly reports running: {best['reason']}.\nIt stays on the list, because you put it there.")
+    elif len(seen) >= 2:
         reason = f"in two yearly reports running it neither passes the screen nor misses it by one test: {best['reason']}"
         c["status"] = "out"
         store.save_company(c)
@@ -183,27 +210,41 @@ def screen_all(store, cfg, market, say=lambda *a: None):
 # -- step 7: the loop ------------------------------------------------------------------------------------------------------------
 
 def look_at_market(store, cfg, market, net, say=lambda *a: None):
-    """What is new at the SEC, for the whole market. Safe to stop anywhere: a report stays noted until its company went through."""
-    out = {"reports": 0, "looked at": 0, "moved": 0}
+    """What is new at the SEC, for the whole market. Safe to stop anywhere: a report stays noted until its company went through.
+    One company that can't be fetched or read never stops the others."""
+    out, most, trouble, fresh = {"reports": 0, "looked at": 0, "moved": 0}, cfg["market"]["most"], [], set()
     if (market.mark("companies") or "") < (store.clock() - timedelta(days=7)).isoformat():
         market.companies(net)
         _gone(store, market)
-        new = market.all("SELECT cik FROM company WHERE cik NOT IN (SELECT cik FROM figures)")
-        for r in new[:cfg["market"]["most"]]:
-            market.refresh(net, r["cik"])
-            screen_one(store, cfg, market, screen.doors(cfg["data"]), r["cik"])
     out["reports"] = market.new_days(net)
     doors = screen.doors(cfg["data"])
     if store.mark("screened") != json.dumps(doors) + (market.mark("loaded") or ""):
         screen_all(store, cfg, market, say)
-    for cik, reports in list(market.waiting().items())[:cfg["market"]["most"]]:
-        if not market.refresh(net, cik, reports):
-            continue                    # the SEC's figures don't hold the report yet
-        if screen_one(store, cfg, market, doors, cik, reports[-1][0]):
-            out["moved"] += 1
-        market.seen(cik, reports)
-        out["looked at"] += 1
-    store.tried("market", True)
+
+    def look(cik, reports=()):
+        try:
+            if not market.refresh(net, cik, reports):
+                return                  # the SEC's figures don't hold the report yet
+            out["moved"] += bool(screen_one(store, cfg, market, doors, cik, reports[-1][0] if reports else None))
+            market.seen(cik, reports)
+            out["looked at"] += 1
+            fresh.add(cik)
+        except Exception as e:
+            trouble.append(f"{type(e).__name__}: {e}")
+            if reports:
+                market.later(cik)
+            if len(trouble) >= 5 and not out["looked at"]:
+                raise                   # not one company but the SEC, or this program
+    stands = {r["cik"]: r["place"] for r in store.all("SELECT cik,place FROM place")}
+    for r in [r for r in market.all("SELECT cik FROM company ORDER BY size") if stands.get(r["cik"], "gone") == "gone"][:most]:
+        look(r["cik"])                  # new at the SEC, back again, or left halfway the last time
+    for cik, reports in list(market.waiting().items())[:most]:
+        look(cik, reports)
+    if (store.mark("looked over") or "") < (store.clock() - timedelta(days=LOOK_OVER)).isoformat():
+        for cik in [c for c, p in stands.items() if p in (*OPEN, "list", "near", "no") and c not in fresh]:
+            out["moved"] += bool(screen_one(store, cfg, market, doors, cik))       # time alone changes something: who no longer reports gets old
+        store.mark("looked over", store.stamp)
+    store.tried("market", True, "; ".join(trouble)[:300])
     return out
 
 
@@ -239,7 +280,7 @@ def next_job(store, cfg):
     r = store.one("SELECT id FROM job WHERE kind IN ('challenge','price') AND (state='waiting' AND (next_try IS NULL OR next_try<=?) OR state='running' AND lease_until<=?) "
                   "ORDER BY kind DESC, created, id LIMIT 1", t, t)
     if r is None:
-        begun = store.one("SELECT count(*) n FROM move WHERE was='judge' AND at>=?", (store.clock() - timedelta(hours=24)).isoformat())["n"]
+        begun = store.one("SELECT count(*) n FROM move WHERE was='judge' AND now IN ('challenge','no','yours') AND at>=?", (store.clock() - timedelta(hours=24)).isoformat())["n"]
         if begun >= cfg["market"]["a_day"]:
             return None
         r = store.one("SELECT job.id FROM job LEFT JOIN place ON job.key='judge:'||place.cik||':'||place.year_end WHERE kind='judge' AND "
@@ -248,28 +289,39 @@ def next_job(store, cfg):
 
 
 def prepare(store, cfg, market, net, job, src=None):
-    """Everything a reader needs for a job: (the job's body with the facts filled in, the papers' words, the question)."""
+    """Everything a reader needs for a job: (the job's body with the facts filled in, the papers' words, the question). What was made
+    more than a week ago is made anew: a question may have waited for months."""
     body = json.loads(job["body"])
     cik, today = body["cik"], store.clock().date().isoformat()
     y, why = market.figures(cik)
     if y is None:
         raise Unclear(why)
-    if job["kind"] == "judge" and not body.get("papers"):
+
+    def stale(stamp):
+        return not stamp or stamp < (store.clock() - timedelta(days=FRESH)).isoformat()
+    if stale(body.get("looked")):
         body["papers"], body["about"] = research.papers(net, cik, today)
         _, answers = screen.company(screen.doors(cfg["data"]), y, today)
-        body.update(company=place(store, cik)["name"], currency=y["currency"], facts=research.facts(y, answers), key=job["key"])
+        body.update(company=place(store, cik)["name"], currency=y["currency"], facts=research.facts(y, answers), key=job["key"], looked=store.stamp)
         _write(store, job, body)
-    if job["kind"] == "price" and not body.get("sums"):
-        if body["currency"] != "USD" and rates.latest(store, body["currency"] + "USD") is None:
-            rates.fetch(store, net, {body["currency"], "EUR"})
+    why = research.aside(body)
+    if not why and body["currency"] != "USD" and rates.latest(store, body["currency"] + "USD") is None:
+        rates.fetch(store, net, {body["currency"], "EUR"})
+        if rates.latest(store, body["currency"] + "USD") is None:
+            why = f"it reports in {body['currency']}, and the European Central Bank gives no exchange rate for that"
+    if why:
+        raise Aside(why)
+    if job["kind"] == "price" and stale(body.get("sums", {}).get("made")):
         c = {"ticker": job["ticker"], "cik": cik, "model": "free-cash-flow", "report_currency": body["currency"], "price_currency": "USD",
              "margin": {"rule": "scale"}, "goals": [], "splits": [], "tags": {}}
         body["sums"] = research.sums(store, cfg, net, c, y, src)
+        body.pop("checked", None)
         _write(store, job, body)
-    if job["kind"] == "judge" and research.other_kind(body["about"]["sic"]):
-        return body, None, None
     papers = [p for p in body["papers"] if job["kind"] != "price" or p["paper"] != "proxy"]
     words = research.Words({p["paper"]: research.words_of(net, p) for p in papers})
+    why = research.aside(body, words)
+    if why:
+        raise Aside(why)
     return body, words, prompt_of(job["kind"], body, words, cfg["market"]["reader_text"])
 
 
@@ -293,7 +345,7 @@ def prompt_of(kind, body, words, room):
         g1, g2 = body["sums"]["growth"]
         rules = research.PRICE.replace("{end}", body["sums"]["period_end"]).replace("{g1:.0%}", f"{g1:.0%}").replace("{g2:.0%}", f"{g2:.0%}")
         given = {**head, "in_millions_by_year": body["facts"]["in_millions_by_year"], "last_twelve_months_in_millions": {
-            k: v for k, v in body["sums"].items() if k not in ("multiple", "growth", "accession", "tags")}, "what_customers_stay_for": body["judge"]["answers"]["moat"]["say"],
+            k: v for k, v in body["sums"].items() if k not in ("multiple", "growth", "accession", "tags", "splits", "fx", "made")}, "what_customers_stay_for": body["judge"]["answers"]["moat"]["say"],
             "how_it_goes_on": body["judge"]["answers"]["goes-on"], "limits": body["judge"]["answers"]["limits"], "second_reader": body["challenge"]["against"]}
     if body.get("turned_away"):
         given["turned_away"] = body["turned_away"]
@@ -321,15 +373,23 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
         return "asked again"
     if kind == "price" and "worst" not in a:
         raise ValueError("no worst case that can be used")
+    if kind == "price" and not a["unsure"] and a.get("unfound"):
+        a["unsure"] = f"the report has no line for {', '.join(a['unfound']).replace('_', ' ')} that the code knows, and the reader couldn't show one"
     body.pop("turned_away", None)
     body.setdefault("by", {})[kind] = who
     cik, t = body["cik"], job["ticker"]
     p = place(store, cik)
     if kind == "price":
+        body["checked"] = a             # an answer that passed isn't asked for again, whatever goes wrong from here on
+        _write(store, job, body)
         return _priced(store, cfg, net, job, body, a, p, scale)
     with store.whole():
-        if store.one("SELECT state FROM job WHERE id=?", job["id"])["state"] == "done" or p["place"] != kind:
+        if _settled(store, job, kind):
             return "settled before"
+        if kind == "challenge" and a["unshown"] and not a["falls"]:
+            body[kind] = a
+            _write(store, job, body)
+            return _yours(store, job, p, f"the second reader says that the case falls and can't show the place: {'; '.join(a['unshown'])[:400]}", a)
         proven = p["door"] == "proven"
         answers = {**(a if kind == "judge" else body["judge"])["answers"]}
         if kind == "challenge":
@@ -355,9 +415,29 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
         return "turned down: " + v
 
 
+def _settled(store, job, kind):
+    """Has the company moved on while somebody was reading? Then its answer comes too late, and the job is over."""
+    j, p = store.one("SELECT state FROM job WHERE id=?", job["id"]), place(store, json.loads(job["body"])["cik"])
+    if j["state"] != "done" and p["place"] in (kind, "yours"):
+        return False
+    if j["state"] != "done":
+        store.leave_job(job["id"], "done", {}, "settled before: the company had moved on")
+    return True
+
+
 def _priced(store, cfg, net, job, body, a, p, scale):
+    if _settled(store, job, "price"):
+        return "settled before"
+    mine = store.company(job["ticker"])
+    if mine and mine["status"] != "out" and mine.get("notes") != f"funnel {body['key']}":
+        store.leave_job(job["id"], "done", {}, "you put a file of your own on the list")
+        return "settled before"
     if a["unsure"]:
         return _yours(store, job, p, f"the reader doesn't trust the figures for a price: {a['unsure']}", a)
+    fcf, moved, debt = body["sums"]["free_cash_flow"], sum(x["millions"] for x in a["steps"]), sum(x["millions"] for x in a["debt"])
+    if fcf > 0 and (abs(moved) > BIG_STEPS * fcf or abs(debt) > BIG_DEBT * fcf):
+        what = f"steps that move free cash flow by {moved / fcf:+.0%}" if abs(moved) > BIG_STEPS * fcf else f"debt or money of {debt:,.0f} million that the code didn't see"
+        return _yours(store, job, p, f"the reader found {what}. That is too much to take without a second look", a)
     try:
         c = research.company_file(store, cfg, p, body, a, scale)
         watch.add_company(store, cfg, net, c, scale)
@@ -371,6 +451,11 @@ def _arrived(store, job, body, scale, result):
     cik, t = body["cik"], job["ticker"]
     with store.whole():
         p, c = place(store, cik), store.company(t)
+        if _settled(store, job, "price"):       # the screen threw it out while the sum was made
+            c["status"] = "out"
+            store.save_company(c)
+            _off(store, c, "it had left the funnel before its price was ready", f"late:{cik}:{body['year_end']}")
+            return "settled before"
         _answered(store, c, body)
         if scale and c["status"] == "becoming" and goals.points(store, c) >= scale["move_up"]["points"]:
             c["status"] = "great"               # it has already proven what the scale asks for
@@ -379,6 +464,8 @@ def _arrived(store, job, body, scale, result):
         price = watch.money(last["new"]) if last and last["new"] is not None else None
         why = json.loads(last["body"]).get("no") if last and last["body"] else ""
         words = f"buy price {price}" if price else f"no buy price: {why or 'the sums give none above zero'}"
+        if not c.get("market_multiple"):
+            words += ", from the first way alone: there are no five years of share prices to compare with"
         store.leave_job(job["id"], "done", result)
         move(store, cik, t, p["name"], "list", f"{research.VERDICTS[c['status']]}, {words}. {c['why']}")
         store.say(f"new:{cik}:{body['year_end']}", f"{p['name']} is new on the list, as {research.VERDICTS[c['status']]}: {words}.\n\n{c['why']}\n"
@@ -407,67 +494,95 @@ def _yours(store, job, p, reason, result=None):
 
 def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
     """Take jobs until there is none, the day's share is done or nobody answers. Whatever goes wrong, a job stays in the queue."""
-    done = []
+    done, secret = [], reader.secrets(cfg)
     while len(done) < most:
         job = next_job(store, cfg)
         if job is None:
             break
-        t = job["ticker"]
+        t, kind, was = job["ticker"], job["kind"], json.loads(job["body"])
         wait = min(24 * 60, 30 * 2 ** min(job["tries"], 6))
-        p = place(store, json.loads(job["body"])["cik"])
+        p = place(store, was["cik"])
+
+        def failed(what, e, body, wait=wait):
+            """Something went wrong that says so by itself. After six times of the same kind it is yours."""
+            reader._log(cfg, t, f"{what}, {type(e).__name__}: {e}")
+            now = json.loads(store.one("SELECT body FROM job WHERE id=?", job["id"])["body"])
+            n = now.get(what, 0) + 1
+            if n >= reader.GIVE_UP:
+                done.append((t, _yours(store, job, p, f"{what} {n} times, the last time with {type(e).__name__}: {str(e)[:200]}")))
+                return
+            with store.whole():
+                _write(store, job, {**now, what: n})
+                store.give_back(job["id"], f"{what} ({type(e).__name__})", wait)
+            done.append((t, f"later: {what}"))
         try:
             made = _made(store, job, scale)
             if made:
                 done.append((t, made))
                 continue
             body, words, question = prepare(store, cfg, market, net, job, src)
-            if question is None:
-                kind = research.other_kind(body["about"]["sic"])
-                with store.whole():
-                    store.leave_job(job["id"], "done", {}, "another kind of business")
-                    move(store, p["cik"], t, p["name"], "other", f"it passes the screen, but it is {kind}, and free cash flow doesn't measure one. "
-                         "To follow it, write its file by hand: docs/FORMAT.md, models insurer and broker")
-                done.append((t, "another kind of business"))
-                continue
-            readers = [r for r in cfg["readers"] if job["kind"] in r.get("for", research.KINDS)]
-            if job["kind"] == "challenge":            # somebody else, if there is somebody else
-                readers = sorted(readers, key=lambda r: r["name"] == body["by"]["judge"])
-            who, raw = ask(readers, question) if ask else reader.ask(readers, question, log=lambda line, t=t: reader._log(cfg, t, line))
+            who = raw = None
+            if not body.get("checked"):
+                readers = [r for r in cfg["readers"] if kind in r.get("for", KINDS_ASKED)]
+                if kind == "challenge" and len(readers) > 1:    # nobody checks its own case, if there is somebody else: then it waits for them
+                    readers = [r for r in readers if r["name"] != body["by"]["judge"]]
+                who, raw = ask(readers, question) if ask else reader.ask(readers, question, log=lambda line, t=t: reader._log(cfg, t, line), secret=secret)
         except reader.NoReader as e:
             store.give_back(job["id"], "no reader answered", min(wait, 180))
             store.tried("reader", False, "no reader answered")
             reader._log(cfg, t, str(e))
             break
+        except Aside as e:
+            with store.whole():
+                store.leave_job(job["id"], "done", {}, "free cash flow doesn't measure it")
+                move(store, p["cik"], t, p["name"], "other", f"it passes the screen, but {e}")
+            done.append((t, "another kind of business"))
+            continue
         except Unclear as e:
             done.append((t, _yours(store, job, p, str(e))))
             continue
+        except Offline as e:                # nobody's fault, and it passes: no count
+            store.give_back(job["id"], "offline", wait)
+            store.tried("research", False, f"Offline: {e}")
+            reader._log(cfg, t, f"Offline: {e}")
+            done.append((t, "later: offline"))
+            continue
         except Exception as e:
-            store.give_back(job["id"], type(e).__name__, wait)
+            failed("the papers could not be made ready", e, was)
             store.tried("research", False, f"{type(e).__name__}: {e}")
-            reader._log(cfg, t, f"{type(e).__name__}: {e}")
-            done.append((t, f"later: {type(e).__name__}"))
             continue
         try:
-            body.setdefault("asked", {})[job["kind"]] = len(question)
-            done.append((t, take(store, cfg, net, job, body, words, raw, who, scale)))
-            store.tried("reader", True)
-            store.tried("research", True)
-        except Exception as e:
-            reader._log(cfg, t, f"answer not usable, {type(e).__name__}: {e}")
-            if job["tries"] >= reader.GIVE_UP:
-                done.append((t, _yours(store, job, p, f"the reader has answered {job['tries']} times and none of it can be used")))
+            if raw is None:
+                done.append((t, _priced(store, cfg, net, job, body, body["checked"], p, scale)))
             else:
-                store.give_back(job["id"], f"the answer could not be used ({type(e).__name__})", wait)
-                done.append((t, "not usable"))
+                body.setdefault("asked", {})[kind] = len(question)
+                done.append((t, take(store, cfg, net, job, body, words, raw, who, scale)))
+                store.tried("reader", True)
+            store.tried("research", True)
+        except Offline as e:
+            store.give_back(job["id"], "offline", wait)
+            store.tried("research", False, f"Offline: {e}")
+            done.append((t, "later: offline"))
+        except Exception as e:
+            failed("the answer could not be used", e, body)
     return done
 
 
 def _made(store, job, scale):
     """Stopped between the list and the end of the job: only the end is left to do."""
     c, body = store.company(job["ticker"]), json.loads(job["body"])
-    if job["kind"] != "price" or not c or c.get("notes") != f"funnel {body.get('key')}" or c["status"] == "out" or place(store, body["cik"])["place"] != "price":
+    if job["kind"] != "price" or not c or c.get("notes") != f"funnel {body.get('key')}" or c["status"] == "out" or place(store, body["cik"])["place"] not in ("price", "yours"):
         return None
     return _arrived(store, job, body, scale, {})
+
+
+def added(store, c):
+    """You put a file of your own on the list: what the funnel had begun with this company is over."""
+    p = place(store, c["cik"])
+    if p and p["place"] != "list":
+        with store.whole():
+            _close_jobs(store, c["cik"], "you put a file of your own on the list")
+            move(store, c["cik"], c["ticker"], c["name"], "list", "you put it on the list with a file of your own")
 
 
 # -- what to show --------------------------------------------------------------------------------------------------------------------------

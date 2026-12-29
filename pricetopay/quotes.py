@@ -23,8 +23,35 @@ class Alpaca:
         self.net = net
         self.headers = {"APCA-API-KEY-ID": env["ALPACA_API_KEY"], "APCA-API-SECRET-KEY": env["ALPACA_SECRET_KEY"]}
 
+    def _asked(self, tickers, fetch):
+        """The SEC writes BRK-B, Alpaca BRK.B. One name that Alpaca doesn't know spoils the whole question: then each is asked by itself."""
+        name = {t.replace("-", "."): t for t in tickers}
+        try:
+            return [(name.get(s, s), x) for s, x in fetch(list(name))]
+        except Offline as e:
+            if "HTTP 400" not in str(e) or len(name) == 1:
+                raise
+        out = []
+        for s in name:
+            try:
+                out += [(name.get(a, a), x) for a, x in fetch([s])]
+            except Offline as e:
+                if "HTTP 400" not in str(e):
+                    raise
+        return out
+
     def closes(self, tickers, days=12, now=None):
         """{ticker: {day: close}}, unadjusted. The running day holds the latest price so far."""
+        out = {}
+        for t, bars in self._asked(tickers, lambda names: self._bars(names, days, now)):
+            out.setdefault(t, {}).update(bars)
+        return out
+
+    def splits(self, tickers, since, until):
+        """[(ticker, day, ratio)]: 2.0 means one share became two."""
+        return [(t, day, ratio) for t, (day, ratio) in self._asked(tickers, lambda names: self._splits(names, since, until))]
+
+    def _bars(self, tickers, days, now):
         now = now or datetime.now(timezone.utc)
         end = (now - timedelta(minutes=16)).strftime("%Y-%m-%dT%H:%M:%SZ")
         start = (now - timedelta(days=days)).strftime("%Y-%m-%d")
@@ -38,10 +65,9 @@ class Alpaca:
                     out.setdefault(t, {})[b["t"][:10]] = float(b["c"])
             token = j.get("next_page_token")
             if not token:
-                return out
+                return out.items()
 
-    def splits(self, tickers, since, until):
-        """[(ticker, day, ratio)]: 2.0 means one share became two."""
+    def _splits(self, tickers, since, until):
         out, token = [], ""
         while True:
             url = (f"{self.base}/v1/corporate-actions?symbols={','.join(tickers)}&types=forward_split,reverse_split"
@@ -49,7 +75,7 @@ class Alpaca:
             j = self.net.json(url, self.headers)
             for kind in (j.get("corporate_actions") or {}).values():
                 for s in kind:
-                    out.append((s["symbol"], s["ex_date"], float(s["new_rate"]) / float(s["old_rate"])))
+                    out.append((s["symbol"], (s["ex_date"], float(s["new_rate"]) / float(s["old_rate"]))))
             token = j.get("next_page_token")
             if not token:
                 return out

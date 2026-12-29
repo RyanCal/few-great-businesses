@@ -211,7 +211,7 @@ def _fcf(a):
 
 
 def _list(tests):
-    return "; ".join(f"{t['say']}, {t['shown']} against {t['line']}" for t in tests)
+    return "; ".join(f"{t['say']}, {t['shown']}" + (f" against {t['line']}" if t["value"] is not None else "") for t in tests)
 
 
 BEST = {PASSED: 0, NEAR: 1, FAILED: 2, UNKNOWN: 3}

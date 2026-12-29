@@ -226,7 +226,7 @@ class Book:
         y = self.year
         whole = self._get(y, key, days=self._year_days(y))
         if whole is None:
-            if key in MAY_BE_MISSING:
+            if key in MAY_BE_MISSING or self.tags.get(key) == []:          # an empty list in the file says: it has no such line
                 return Number(0.0, [], absent=True)
             raise Unclear(f"{y.id}: no yearly figure for {key}")
         value, used = whole

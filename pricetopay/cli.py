@@ -204,6 +204,7 @@ def cmd_add(cfg, store, a):
             try:
                 c = json.loads(p.read_text())
                 r = watch.add_company(store, cfg, net, c, scale, a.back)
+                funnel.added(store, c)
                 b = store.buy(c["ticker"])["new"]
                 print(f"{p.stem}: " + (f"buy {watch.money(b)}, set by the {r.set_by}" if b is not None else "taken in, without a buy price"))
                 hint = checks.debt_twice(c)
@@ -303,8 +304,11 @@ def cmd_jobs(cfg, store, a):
         net = watch.net_for(cfg)
         try:
             _, _, question = funnel.prepare(store, cfg, market_of(cfg, store), net, j, _source(net, cfg))
-        except (Unclear, Offline) as e:
-            print(f"{j['ticker']}: not now, {e}")
+        except funnel.Aside as e:
+            print(f"{j['ticker']}: no question to write, {e}")
+            continue
+        except Exception as e:          # one company must not keep the others from being written
+            print(f"{j['ticker']}: not now, {type(e).__name__}: {e}")
             continue
         if question:
             p = out / f"{j['id']}-{j['ticker']}-{j['kind']}.md"
@@ -328,9 +332,10 @@ def _by_hand(cfg, store, a, job):
     if job["state"] == "done":
         print("that job is done already")
         return 1
-    body, words, _ = funnel.prepare(store, cfg, market_of(cfg, store), net, job, _source(net, cfg))
-    if words is None:
-        print("this kind of business isn't measured by free cash flow; the funnel sets it aside by itself")
+    try:
+        body, words, _ = funnel.prepare(store, cfg, market_of(cfg, store), net, job, _source(net, cfg))
+    except funnel.Aside as e:
+        print(f"The funnel sets this company aside by itself: {e}")
         return 1
     body["turned_away"] = []
     store.take_job("by hand", only=job["id"])
@@ -424,6 +429,14 @@ def health(cfg, store):
     no, last, note = silent("rates", 120)
     if no:
         out.append(f"interest rates: nothing fetched since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))
+    if cfg["market"]["on"] and store.mark("screened"):
+        no, last, note = silent("market", 50)
+        if no:
+            out.append(f"the whole market: nobody has gone through the SEC's new reports since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))
+        asked = store.one("SELECT count(*) n, min(created) a FROM job WHERE kind IN ('judge','challenge','price') AND state!='done' AND state!='owner'")
+        no, last, note = silent("research", 24 * 7)
+        if no and cfg["readers"] and cfg["market"]["a_day"] and asked["n"] and asked["a"] < (now - timedelta(days=7)).isoformat():
+            out.append(f"the funnel's readers: {asked['n']} companies wait, and no question has been answered since {last.date() if last else 'the start'}" + (f" ({note[:140]})" if note else ""))
     b = store.one("SELECT * FROM step WHERE name='backup'")
     if b and b["fails"] >= 3:
         out.append(f"backups: the last {b['fails']} failed ({(b['note'] or '')[:140]})")

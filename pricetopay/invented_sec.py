@@ -203,6 +203,7 @@ class Prices:
         out = {}
         for t in tickers:
             f, d = self.firms.get(t), now.date() - timedelta(days=days)
+            d -= timedelta(days=max(0, d.weekday() - 4))
             while f and d <= now.date():
                 y = f.y.get(d.year - 1)
                 if y and d.weekday() < 5:

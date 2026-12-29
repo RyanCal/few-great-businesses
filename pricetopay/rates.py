@@ -52,7 +52,10 @@ def fetch(store, net, currencies=()):
     since = since or (today - timedelta(days=460)).isoformat()
     rows += [("fed_funds", d, v, "New York Fed") for d, v in fed_funds(net, since, today.isoformat()).items()]
     if "EUR" in currencies:
-        rows += [("EURUSD", d, v, "European Central Bank") for d, v in euro(net).items()]
+        usd = euro(net)
+        rows += [("EURUSD", d, v, "European Central Bank") for d, v in usd.items()]
+        for c in sorted(set(currencies) - {"EUR", "USD"}):      # the bank says what a euro costs, in dollars and in that money
+            rows += [(f"{c}USD", d, round(usd[d] / v, 8), "European Central Bank") for d, v in euro(net, c).items() if d in usd and v > 0]
     for r in rows:
         if not -5 < r[2] < 30:
             raise ValueError(f"{r[0]} on {r[1]} reads {r[2]}, which can't be right")

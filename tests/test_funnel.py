@@ -6,7 +6,7 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
-from pricetopay import checks, cli, config, demo, funnel, market, reader, research, screen
+from pricetopay import checks, cli, config, demo, funnel, market, quotes, reader, research, screen, watch
 from pricetopay.invented_sec import SEC, Firm, Prices
 from pricetopay.net import Gone, Net, Offline
 from pricetopay.store import Store
@@ -88,7 +88,7 @@ class Screen(unittest.TestCase):
         for e in list(gap["years"])[3:6]:
             del gap["years"][e]
         silent = figures(operating_income=None, pretax_income=None)
-        for y, words in ((old, "last yearly report"), (short, "has reported 3 full years"), (none, "no yearly sales"), (gap, "gaps"), (silent, "neither an operating profit")):
+        for y, words in ((old, "last yearly report"), (short, "has reported 3 full years"), (none, "no yearly sales"), (gap, "a year is missing"), (silent, "neither an operating profit")):
             a = self.ask(y)
             self.assertEqual((a["result"], words in a["reason"]), ("can't be checked", True), a["reason"])
 
@@ -269,7 +269,7 @@ class Loop(unittest.TestCase):
         w.go("2027-02-24")
         w.run()
         self.assertEqual((at(w, "OSTR"), at(w, "BRIN"), at(w, "WICK")), ("judge", "failed", "list"))
-        self.assertIn("waiting for the readers", why(w, "BRIN"))
+        self.assertIn("waiting to be read", why(w, "BRIN"))
         self.assertFalse(w.store.all("SELECT 1 FROM job WHERE ticker='BRIN' AND state!='done'"))
         w.left = 99
         w.at += timedelta(days=1)
@@ -293,7 +293,10 @@ class Loop(unittest.TestCase):
         self.assertEqual(len([u for u in w.sec.asked if "companyfacts" in u]), 30)
         w.sec.asked.clear()
         funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
-        self.assertEqual([f.forms for f in w.firms if any(str(f.cik) in u for u in w.sec.asked if "companyfacts" in u)], ["none", "none"])      # waited for, six days
+        self.assertEqual([f.forms for f in w.firms if any(str(f.cik) in u for u in w.sec.asked if "companyfacts" in u)], [])      # what is waited for is asked again after some hours
+        w.at += timedelta(hours=3)
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        self.assertEqual([f.forms for f in w.firms if any(str(f.cik) in u for u in w.sec.asked if "companyfacts" in u)], ["none", "none"])
 
     def test_a_report_that_the_figures_do_not_hold_yet_is_waited_for(self):
         w = begin(world("QFEN", "OSTR"))
@@ -309,8 +312,11 @@ class Loop(unittest.TestCase):
             return j
         w.sec.companyfacts = old
         funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
-        self.assertEqual((at(w, "OSTR"), len(w.market.waiting())), ("near", 2))
+        self.assertEqual((at(w, "OSTR"), len(w.market.waiting()), len(w.market.all("SELECT DISTINCT cik FROM todo"))), ("near", 0, 2))      # not asked again at once
+        w.go("2027-03-08")                      # and nine days late is late, not lost
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
         behind[0] = False
+        w.go("2027-03-10")
         funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
         self.assertEqual((at(w, "OSTR"), len(w.market.waiting())), ("judge", 0))
 
@@ -436,6 +442,359 @@ class Killed(unittest.TestCase):
         self.everywhere("market", 1 if os.environ.get("EVERY_WRITE") else 29)
 
 
+class Review(unittest.TestCase):
+    """The twenty faults a fresh reviewer found in the funnel, each with what it did wrong."""
+
+    def judge(self, w, change, kind="You judge one business", times=99):
+        """A reader that answers like the usual one, but `change` spoils its answers to one kind of question."""
+        ask, left = w._answer, [times]
+
+        def spoilt(readers, q):
+            who, a = ask(readers, q)
+            if q.startswith(kind) and left[0]:
+                left[0] -= 1
+                a = json.loads(json.dumps(a))
+                change(a)
+            return who, a
+        w._answer = spoilt
+
+    def test_1_a_split_after_the_newest_report(self):
+        w = world("QFEN")
+        w.prices.splits = lambda t, since, until: [("QFEN", "2026-11-20", 10.0)] if since < "2026-11-20" <= until else []
+        begin(w).read()
+        c = w.store.company("QFEN")
+        plain = begin(world("QFEN"))
+        plain.read()
+        self.assertAlmostEqual(c["review"]["start"] * 10, plain.store.company("QFEN")["review"]["start"], 2)
+        self.assertAlmostEqual(w.store.buy("QFEN")["raw"] * 10, plain.store.buy("QFEN")["raw"], 0)
+        watch.look_at_prices(w.store, w.cfg, w.prices)              # and the watch doesn't count it once more
+        self.assertAlmostEqual(w.store.buy("QFEN")["raw"] * 10, plain.store.buy("QFEN")["raw"], 0)
+
+    def test_2_an_honesty_nobody_could_show_is_no_yes(self):
+        def no_place(a):
+            a["answers"]["honest"] = {"ok": False, "say": "a class action is open", "quote": "words that stand nowhere"}
+        w = begin(world("QFEN"))
+        self.judge(w, no_place)
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "no")
+        self.assertIn("honest", why(w, "QFEN"))
+        for falls in ([], [{"question": "honest", "say": "they are sued", "quote": "words that stand nowhere"}]):
+            w = begin(world("QFEN"))
+            self.judge(w, lambda a: a.update(verdict="falls", falls=falls), "A first reader has called")
+            w.read()
+            self.assertEqual(at(w, "QFEN"), "yours")
+
+    def test_3_amounts_in_the_wrong_unit(self):
+        for part in ("steps", "debt"):
+            w = begin(world("QFEN"))
+            said = "we were refunded $40 million of duties"
+            w.firms[0].says["goes-on"] = lambda y, f=w.firms[0].says["goes-on"]: (f(y) if callable(f) else f) + " In September we were refunded $40 million of duties."
+            self.judge(w, lambda a: a[part].append({"name": "duties", "millions": 40000, "kind": "every-year", "quote": said}), "Two readers have found")
+            w.read()
+            self.assertEqual(w.store.company("QFEN")["review"]["adjustments"][0]["name"][:8], "interest", part)
+        words = research.Words({"annual": "(in millions) (in millions) A long table with 40 and 50 and more. " + "x y z " * 200})
+        self.assertFalse("A long table with 40 and 50 and more. " + "x y z " * 100 in words)
+
+    def test_3b_steps_too_big_to_take_unseen(self):
+        w = begin(world("QFEN"))
+        w.firms[0].says["goes-on"] = "Growth goes on. We lost $300 million to a fire in our plant."
+        self.judge(w, lambda a: a["steps"].append({"name": "fire", "millions": 300, "kind": "every-year", "quote": "We lost $300 million to a fire in our plant."}), "Two readers have found")
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "yours")
+        self.assertIn("second look", why(w, "QFEN"))
+
+    def test_4_no_share_prices_for_a_moment(self):
+        w, real = begin(world("QFEN")), None
+        real, down = w.prices.closes, [True]
+
+        def closes(*a, **k):
+            if down[0]:
+                raise Offline("timeout")
+            return real(*a, **k)
+        w.prices.closes = closes
+        w.read()
+        self.assertEqual((at(w, "QFEN"), w.store.company("QFEN")), ("price", None))
+        down[0] = False
+        w.at += timedelta(days=2)
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "list")
+        self.assertIsNotNone(w.store.company("QFEN")["market_multiple"])
+
+    def test_5_a_company_that_reports_in_euros(self):
+        prices = {}
+        for fx in (1.0, 1.25):
+            w = begin(world("QFEN"))
+            w.store.run("INSERT INTO rate VALUES('EURUSD','2026-11-30',?,'x')", fx)
+            real = w.market.figures
+            w.market.figures = lambda cik: ({**real(cik)[0], "currency": "EUR"}, "")
+            facts = w.firms[0].facts
+            w.firms[0].money = "EUR"
+            w.firms[0].facts = lambda f, facts=facts: [(t, a, b, v, u.replace("USD", "EUR")) for t, a, b, v, u in facts(f)]
+            w.read()
+            prices[fx] = w.store.buy("QFEN")["raw"]
+        self.assertAlmostEqual(prices[1.25] / prices[1.0], 1.25, 1)
+        w = begin(world("QFEN"))
+        real = w.market.figures
+        w.market.figures = lambda cik: ({**real(cik)[0], "currency": "TWD"}, "")
+        funnel.rates.fetch, keep = lambda *a: 0, funnel.rates.fetch
+        try:
+            w.read()
+        finally:
+            funnel.rates.fetch = keep
+        self.assertEqual(at(w, "QFEN"), "other")
+        self.assertIn("TWD", why(w, "QFEN"))
+
+    def test_6_a_file_of_your_own_is_never_overwritten(self):
+        done = begin(world("QFEN"))
+        done.read()
+        mine = {**done.store.company("QFEN"), "notes": "mine", "why": "I know them"}
+        w = begin(world("QFEN"))
+        watch.add_company(w.store, w.cfg, w.sec, json.loads(json.dumps(mine)), w.scale)
+        funnel.added(w.store, mine)
+        w.read()
+        self.assertEqual((w.store.company("QFEN")["notes"], at(w, "QFEN")), ("mine", "list"))
+        self.assertFalse(w.store.all("SELECT 1 FROM job WHERE kind='judge' AND state!='done'"))
+
+    def test_7_a_settled_question_is_not_asked_again(self):
+        w = begin(world("QFEN"))
+        done = begin(world("QFEN"))
+        done.read()
+        watch.add_company(w.store, w.cfg, w.sec, {**done.store.company("QFEN"), "notes": "mine"}, w.scale)      # past the funnel
+        for _ in range(3):
+            w.read()
+            w.at += timedelta(days=2)
+        self.assertLessEqual(10 ** 9 - w.left, 3)
+        self.assertEqual(w.store.company("QFEN")["notes"], "mine")
+
+    def test_8_one_broken_entry_stops_nobody_else(self):
+        w = begin(world("QFEN", "OSTR", "WICK"))
+        w.go("2027-02-24")
+        real = w.sec.companyfacts
+
+        def broken(firm):
+            j = real(firm)
+            if firm.ticker == "QFEN":
+                j["facts"]["us-gaap"]["Revenues"]["units"]["USD"][0].pop("end")
+            return j
+        w.sec.companyfacts = broken
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        self.assertEqual((at(w, "QFEN"), at(w, "OSTR")), ("unknown", "judge"))
+        self.assertIn("can't be read", why(w, "QFEN"))
+
+        get = w.sec.get
+
+        def gone(url, *a, **k):
+            if "9900000005" in url:
+                raise Offline("HTTP 500")
+            return get(url, *a, **k)
+        w.sec.get = gone
+        w.go("2028-02-24")
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        self.assertEqual({r["cik"] for r in w.market.all("SELECT cik FROM todo")}, {9900000005})
+        self.assertIn("HTTP 500", w.store.one("SELECT note FROM step WHERE name='market'")["note"])
+
+    def test_8b_health_knows_the_market_and_its_readers(self):
+        w = begin(world("QFEN"))
+        w.run()
+        for r in w.store.all("SELECT name FROM step"):
+            pass
+        w.cfg["readers"] = [{"name": "a", "command": ["false"]}]
+        w.at += timedelta(days=9)
+        w.store.run("UPDATE step SET last_ok=? WHERE name NOT IN ('market','research')", w.store.stamp)
+        self.assertTrue(any("whole market" in t for t in cli.health(w.cfg, w.store)))
+
+    def test_9_an_answer_that_comes_too_late(self):
+        w = begin(world("QFEN"))
+        ask = w._answer
+
+        def slow(readers, q):
+            if q.startswith("Two readers have found"):
+                p = funnel.place(w.store, 9900000001)
+                funnel.move(w.store, 9900000001, "QFEN", p["name"], "failed", "its new report")
+            return ask(readers, q)
+        w._answer = slow
+        w.read()
+        self.assertEqual((at(w, "QFEN"), w.store.company("QFEN")), ("failed", None))
+        self.assertFalse(w.store.all("SELECT 1 FROM job WHERE state!='done'"))
+
+    def test_10_what_is_left_to_you_can_be_answered(self):
+        w = begin(world("QFEN"))
+        self.judge(w, lambda a: a.update(verdict="unsure", unsure_because="a deal has just closed"), "Two readers have found", 1)
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "yours")
+        job = w.store.one("SELECT * FROM job WHERE state='owner'")
+        body, words, q = funnel.prepare(w.store, w.cfg, w.market, w.sec, job, w.prices)
+        self.assertEqual(funnel.take(w.store, w.cfg, w.sec, job, body, words, w._answer([], q)[1], "me", w.scale), "on the list")
+        self.assertEqual(at(w, "QFEN"), "list")
+
+    def test_11_back_in_the_same_year_it_is_read_again(self):
+        w = begin(world("QFEN"))
+        w.left = 1
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "challenge")
+        who = w.market.one("SELECT * FROM company WHERE ticker='QFEN'")
+        y, _ = w.market.figures(who["cik"])
+        w.market.save(who["cik"], {**y, "years": dict(list(y["years"].items())[-3:])})
+        funnel.screen_one(w.store, w.cfg, w.market, funnel.screen.DOORS, who["cik"])
+        self.assertEqual(at(w, "QFEN"), "unknown")
+        w.market.save(who["cik"], y)
+        funnel.screen_one(w.store, w.cfg, w.market, funnel.screen.DOORS, who["cik"])
+        self.assertEqual(at(w, "QFEN"), "judge")
+        w.left = 99
+        w.at += timedelta(days=2)
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "list")
+
+    def test_12_who_stops_reporting_leaves(self):
+        w = begin(world("QFEN"))
+        w.read()
+        w.sec._out = lambda firm, real=w.sec._out: [f for f in real(firm) if str(f["filed"]) < "2026-12"]
+        for day in ("2027-06-01", "2027-09-01", "2028-09-01"):
+            w.go(day)
+            funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        self.assertEqual((at(w, "QFEN"), w.store.company("QFEN")["status"], w.store.buy("QFEN")["new"]), ("left", "out", None))
+        self.assertIn("none has come since", why(w, "QFEN"))
+
+    def test_13_the_end_of_a_long_paper_is_read(self):
+        page = "Our competitors compete on price and the market share moves. " * 7000
+        words = page + "\n Item 9A. We found a material weakness in how we close our books. \n" + "The end. " * 20
+        for room in (30000, 105000):
+            cut = research.parts(words, room, research.LOOK["annual"], 24000 if room > 50000 else 0)
+            self.assertIn("material weakness in how we close", cut)
+            self.assertLess(len(cut), room * 1.1)
+
+    def test_14_a_checked_answer_survives_a_dead_network(self):
+        w = begin(world("QFEN"))
+        real, down = watch.add_company, [True]
+
+        def add(*a, **k):
+            if down[0]:
+                raise Offline("timeout")
+            return real(*a, **k)
+        watch.add_company = add
+        try:
+            for _ in range(8):
+                w.read()
+                w.at += timedelta(days=2)
+            self.assertEqual((at(w, "QFEN"), 10 ** 9 - w.left), ("price", 4))       # judge, challenge, price, and once more after a week, with new papers
+            down[0] = False
+            w.read()
+        finally:
+            watch.add_company = real
+        self.assertEqual(at(w, "QFEN"), "list")
+
+    def test_14b_a_paper_that_is_gone_is_told(self):
+        w = begin(world("QFEN"))
+        real = w.sec.get
+        w.sec.get = lambda url, *a, **k: (_ for _ in ()).throw(Gone(url)) if "Archives/edgar/data" in url and url.endswith(".htm") else real(url, *a, **k)
+        for _ in range(12):
+            w.read()
+            w.at += timedelta(days=2)
+        self.assertEqual(at(w, "QFEN"), "yours")
+        self.assertIn("papers could not be made ready", why(w, "QFEN"))
+        self.assertEqual(w.left, 10 ** 9)
+
+    def test_14c_days_without_a_reader_are_not_its_fault(self):
+        w = begin(world("QFEN"))
+        w.left = 0
+        for _ in range(20):
+            w.read()
+            w.at += timedelta(days=1)
+        w.left = 99
+        self.judge(w, lambda a: a.pop("answers"), times=1)
+        w.read()
+        w.at += timedelta(days=2)
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "list")
+
+    def test_15_what_the_screen_moves_costs_nobody_a_turn(self):
+        w = begin(world("QFEN", "MORR", "TSLY", "WICK"))
+        w.cfg["market"]["a_day"] = 2
+        for cik in (9900000003, 9900000004):
+            p = funnel.place(w.store, cik)
+            if p and p["place"] == "judge":
+                funnel.move(w.store, cik, p["ticker"], p["name"], "failed", "its new report")
+                funnel._close_jobs(w.store, cik, "x")
+        self.assertIsNotNone(funnel.next_job(w.store, w.cfg))
+
+    def test_16_a_company_that_was_away_for_a_week(self):
+        w = begin(world("QFEN", "OSTR"))
+        real = w.sec.get
+        w.sec.get = lambda url, *a, **k: json.dumps({"0": {"cik_str": 9900000001, "ticker": "QFEN", "title": "Quillfen Valves"}}).encode() if url.endswith("company_tickers.json") else real(url, *a, **k)
+        w.go("2027-02-24")
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        w.sec.get = real
+        w.go("2027-03-05")
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        self.assertEqual(at(w, "OSTR"), "judge")
+        w.store.run("DELETE FROM place WHERE ticker='OSTR'")        # fetched, and the program died before its screen
+        w.at += timedelta(hours=4)
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        self.assertEqual(at(w, "OSTR"), "judge")
+
+    def test_18_a_key_in_an_answer(self):
+        class Out:
+            returncode, stderr = 0, ""
+            stdout = '{"verdict": "agree", "why": "PKSECRETKEY12345"}'
+        with self.assertRaises(reader.NoReader) as e:
+            reader.ask([{"name": "x", "command": ["x"]}], "?", run=lambda *a, **k: Out, secret={"PKSECRETKEY12345"})
+        self.assertNotIn("PKSECRET", str(e.exception))
+        f = Path(tempfile.mkdtemp()) / "k.env"
+        f.write_text("ALPACA_API_KEY=PKSECRETKEY12345\nSHORT=1\n")
+        self.assertEqual(reader.secrets({"prices": {"env": str(f)}, "messages": {}}), {"PKSECRETKEY12345"})
+
+    def test_19_missing_and_old_figures(self):
+        no_funds = screen.ask(screen.DOORS[0], figures(equity=None), TODAY)
+        self.assertEqual((no_funds["result"], "own funds" in no_funds["reason"]), ("can't be checked", True))
+        y = figures(latest={"long_debt": ("2017-12-31", 9e12), "cash": ("2026-09-30", 100e6)})
+        self.assertEqual(screen.ask(screen.DOORS[0], y, TODAY)["result"], "passed")
+        gap = figures()
+        del gap["years"]["2020-12-31"]
+        self.assertIn("a year is missing", screen.ask(screen.DOORS[0], gap, TODAY)["reason"])
+
+        def fact(v, unit, end="2025-12-31"):
+            return {"units": {unit: [{"start": f"{int(end[:4])}-01-01", "end": end, "val": v, "accn": "a", "form": "20-F", "filed": f"{int(end[:4]) + 1}-03-01"}]}}
+        sales = {"units": {"CNY": fact(700, "CNY", "2024-12-31")["units"]["CNY"] + fact(710, "CNY")["units"]["CNY"], "USD": fact(100, "USD")["units"]["USD"]}}
+        j = {"entityName": "x", "facts": {"us-gaap": {"Revenues": sales, "NetCashProvidedByUsedInOperatingActivities": fact(70, "CNY"), "PaymentsToAcquirePropertyPlantAndEquipment": fact(7, "CNY")}}}
+        got = market.yearly(j)
+        self.assertEqual((got["currency"], got["years"]["2025-12-31"]["sales"], got["years"]["2025-12-31"]["equipment"]), ("CNY", 710, 7))
+
+    def test_20_a_question_that_waited_is_made_anew(self):
+        w = begin(world("QFEN", at="2026-03-10"))
+        w.left = 0
+        w.read()
+        w.go("2026-11-20")
+        w.left = 99
+        seen, ask = [], w._answer
+        w._answer = lambda r, q: seen.append(q) or ask(r, q)
+        w.read()
+        self.assertIn("2026-09-30", seen[0].split("THE YEARLY REPORT")[0])
+
+    def test_shares_behind_certificates_are_set_aside(self):
+        class W:
+            by_paper = {"annual": "Title of each class: American Depositary Shares, each representing five ordinary shares"}
+        body = {"about": {"sic": 3490}, "papers": [{"paper": "annual", "form": "20-F"}]}
+        self.assertIn("certificates", research.aside(body, W))
+        self.assertEqual(research.aside({**body, "papers": [{"paper": "annual", "form": "10-K"}]}, W), "")
+
+    def test_alpaca_writes_names_with_a_dot(self):
+        asked = []
+
+        class Net:
+            def json(self, url, headers=None):
+                s = url.split("symbols=")[1].split("&")[0]
+                asked.append(s)
+                if "BAD" in s:
+                    raise Offline("data.alpaca.markets: HTTP 400")
+                return {"bars": {x: [{"t": "2026-12-01T05:00:00Z", "c": 5}] for x in s.split(",")}}
+        f = Path(tempfile.mkdtemp()) / "k.env"
+        f.write_text("ALPACA_API_KEY=a\nALPACA_SECRET_KEY=b\n")
+        a = quotes.Alpaca(Net(), {"env": str(f)})
+        self.assertEqual(a.closes(["BRK-B", "V"]), {"BRK-B": {"2026-12-01": 5.0}, "V": {"2026-12-01": 5.0}})
+        self.assertEqual(sorted(a.closes(["BRK-B", "BAD"])), ["BRK-B"])
+        self.assertIn("BRK.B,V", asked)
+
+
 class Answers(unittest.TestCase):
     words = research.Words({"annual": "Our customers renewed 97% of their contracts in the year. A refund of duties of $40 million came in. Senior notes of $250 million are due."})
     quote = "customers renewed 97% of their contracts"
@@ -458,7 +817,8 @@ class Answers(unittest.TestCase):
             a = {q: {"ok": no.get(q.replace("-", "_"), True)} for q in research.QUESTIONS}
             return research.verdict(a, proven)[0]
         self.assertEqual([v(), v(False), v(limits=False), v(honest=False), v(moat=False), v(moat=False, goes_on=False), v(moat=None), v(moat=False, limits=False)],
-                         ["great", "becoming", "no limits", "good", "good", "no", "good", "good"])
+                         ["great", "becoming", "no limits", "good", "good", "no", "good", "no"])
+        self.assertEqual([v(honest=None), v(honest=False, limits=False)], ["good", "no"])
 
     def test_a_second_reader_needs_a_place_too(self):
         a, faults = research.check_challenge({"verdict": "falls", "falls": [{"question": "moat", "say": "x", "quote": "nowhere to be found"}, {"question": "limits", "say": "y", "quote": self.quote}]}, self.words)
@@ -530,7 +890,7 @@ class Answers(unittest.TestCase):
             return ask(readers, q)
         w._answer = listen
         w.read()
-        self.assertEqual(order, [["first reader", "other"], ["other", "first reader"], ["first reader", "other"]])
+        self.assertEqual(order, [["first reader", "other"], ["other"], ["first reader", "other"]])       # nobody checks its own case
 
     def test_a_long_paper_is_cut_to_what_the_questions_need(self):
         filler = "Nothing of note happened in this part of the year. " * 4000

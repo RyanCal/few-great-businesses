@@ -113,9 +113,21 @@ class NoReader(Exception):
     """Nobody can read right now (no plan, limit reached, not signed in). The job waits."""
 
 
-def ask(readers, prompt, run=subprocess.run, log=None):
+def secrets(cfg):
+    """The keys this program knows of. No answer that holds one is taken, printed or kept."""
+    from .config import env_file
+    out = set()
+    for part in (cfg["prices"], cfg["prices"].get("second") or {}, cfg["messages"]):
+        try:
+            out |= {v for v in env_file(part["env"]).values() if len(v) >= 10} if part.get("env") else set()
+        except Exception:
+            pass
+    return out
+
+
+def ask(readers, prompt, run=subprocess.run, log=None, secret=()):
     """Try each reader in turn. A reader is a command that takes the prompt on stdin and prints its answer. `log` hears of those
-    that failed when a later one answered."""
+    that failed when a later one answered. An answer with one of your keys in it is thrown away."""
     why = []
     for r in readers:
         with tempfile.TemporaryDirectory() as empty:       # it sees no files: the report is not to be trusted
@@ -126,6 +138,9 @@ def ask(readers, prompt, run=subprocess.run, log=None):
             except (OSError, subprocess.TimeoutExpired) as e:
                 why.append(f"{r['name']}: {type(e).__name__}")
                 continue
+        if any(x in (out.stdout or "") + (out.stderr or "") for x in secret):
+            why.append(f"{r['name']}: its answer held one of your keys and was thrown away. Something in a report made it look: take its tools away from it")
+            continue
         if out.returncode != 0:
             why.append(f"{r['name']}: exit {out.returncode} {(out.stderr or out.stdout or '')[-160:].strip()}")
             continue
@@ -182,13 +197,16 @@ def _in_the_year(quarter_end, period_end):
 MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
 
 
+def no_dates(quote):
+    """The quote without its dates, years and the numbers of notes: none of them is an amount."""
+    quote = re.sub(rf"(?i)\b(?:{MONTHS})[a-z]*\.? \d{{1,2}}(?:, ?\d{{4}})?|\d{{4}}-\d\d-\d\d|\b(?:note|item|part|page|section|form) \d+[a-z]?", " ", quote)
+    return re.sub(r"(?<![\d,.])(?:19|20)\d\d(?![\d,.]\d|\d)", " ", quote)
+
+
 def fits(quote, millions):
     """Does the quote hold the amount? A step is after tax, so it may be up to 45% smaller than the figure quoted."""
-    m = abs(millions)
-    quote = re.sub(rf"(?i)\b(?:{MONTHS})[a-z]*\.? \d{{1,2}}(?:, ?\d{{4}})?|\d{{4}}-\d\d-\d\d|\b(?:note|item|part|page|section|form) \d+[a-z]?", " ", quote)
+    m, quote = abs(millions), no_dates(quote)
     for x in re.findall(r"\d[\d,]*(?:\.\d+)?", quote):
-        if re.fullmatch(r"(?:19|20)\d\d", x):
-            continue
         v = float(x.replace(",", ""))
         if any(0.55 * v * k - 0.51 <= m <= 1.02 * v * k + 0.51 for k in (1, 1000, 0.001, 0.000001)):
             return True
@@ -489,7 +507,8 @@ def read_waiting(store, cfg, net, scale=None, most=3, ask=ask):
         wait = min(24 * 60, 60 * 2 ** min(job["tries"], 5))
         try:
             words = text.plain(net.get(body["report"]["url"]))
-            who, raw = ask([r for r in cfg["readers"] if "read" in r.get("for", ("read",))], prompt_of(body, words, cfg["reader_text"]))
+            who, raw = ask([r for r in cfg["readers"] if "read" in r.get("for", ("read",))], prompt_of(body, words, cfg["reader_text"]),
+                           **({"secret": secrets(cfg)} if ask is globals()["ask"] else {}))
         except NoReader as e:
             store.give_back(job["id"], "no reader answered", min(wait, 180))
             store.tried("reader", False, "no reader answered")
