@@ -54,14 +54,15 @@ honest      Is it free of open questions about honesty: a suit by its own invest
             count. When the answer is no, quote the place; when it is yes, no quote is needed.
 
 goals: one or two figures the company itself prints in every yearly or quarterly report that would show the moat growing or
-shrinking. For each: what it has to hold or reach, as a question with yes or no as its answer, where it stands, and the quote with today's figure.
+shrinking. For each: what it has to hold or reach, as a question with yes or no as its answer; `where` says in which report and section the figure
+stands; and the quote with today's figure.
 
 Answer with one JSON object and nothing else:
 {"verdict": "great" | "good" | "no", "reason": "one plain sentence a private investor can argue with, with its deciding figure",
  "what": "one sentence: what it sells and to whom, in words a stranger understands",
  "answers": {"moat": {"ok": true, "say": "one or two plain sentences", "against": "the best evidence against", "quote": "..."},
              "management": {...}, "new-money": {...}, "goes-on": {...}, "limits": {...}, "honest": {...}},
- "goals": [{"say": "...", "question": "...", "where": "...", "quote": "..."}],
+ "goals": [{"say": "Keep nine of ten customers", "question": "Did at least 90% of customers renew?", "where": "yearly report, business section", "quote": "..."}],
  "against": "the strongest argument against your own verdict"}
 """
 
@@ -472,7 +473,7 @@ def company_file(store, cfg, place, body, a, scale):
                    "adjustments": steps, "net_adjustments": a["debt"]},
         "cases": {"low": {"g1": w["growth"], "g2": w["growth"], "forever": round(min(.025, max(.015, w["growth"])), 3), "lost": w["lost"], "why": w["say"]},
                   "middle": {"g1": g["g1"], "g2": g["g2"], "forever": FOREVER, "lost": 0, "why": g["say"]},
-                  "high": {"g1": round(g["g1"] + .025, 3), "g2": round(g["g2"] + .02, 3), "forever": FOREVER + .005, "lost": 0}},
+                  "high": {"g1": round(g["g1"] + .025, 3), "g2": round(g["g2"] + .02, 3), "forever": round(FOREVER + .005, 3), "lost": 0}},
         "market_multiple": round(s["multiple"] * plain / normal, 2) if s["multiple"] else None,
         "margin": {"rule": "scale"} if on_scale else {"rule": "fixed", "value": 0.0 if proven else cfg["market"]["margin_without_scale"]},
         "base_points": PROVEN_POINTS if proven else 0,
@@ -481,4 +482,4 @@ def company_file(store, cfg, place, body, a, scale):
         "events": [], "tags": {}, "notes": f"funnel {body['key']}"}
 
 
-PROVEN_POINTS = 10          # ten years of proof count as much as one test of the last six
+PROVEN_POINTS = 20          # ten years of proof count as much as two tests of the last six

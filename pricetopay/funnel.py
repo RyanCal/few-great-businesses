@@ -335,7 +335,7 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
                 answers[f["question"]] = {**answers[f["question"]], "ok": False, "say": f["say"], "quote": f["quote"], "fell": True}
         v, no = research.verdict(answers, proven)
         body[kind] = a
-        store.leave_job(job["id"], "done", {"by": who, **a, "faults": faults, "verdict": v})
+        store.leave_job(job["id"], "done", {"by": who, **a, "faults": faults, "verdict": v, "asked": body.get("asked")})
         year = body["year_end"]
         note = {"judged": {"verdict": v, "year_end": year, "reason": "", "by": body["by"], "answers": answers, "what": body["judge"]["what"] if kind != "judge" else a["what"],
                            "against": a["against"]}}
@@ -361,7 +361,7 @@ def _priced(store, cfg, net, job, body, a, p, scale):
         watch.add_company(store, cfg, net, c, scale)
     except (Unclear, watch.Refused, ZeroDivisionError) as e:
         return _yours(store, job, p, f"the sum doesn't work out: {e}", a)
-    return _arrived(store, job, body, scale, {"by": body["by"]["price"], **a})
+    return _arrived(store, job, body, scale, {"by": body["by"]["price"], **a, "asked": body.get("asked")})
 
 
 def _arrived(store, job, body, scale, result):
@@ -405,7 +405,7 @@ def _yours(store, job, p, reason, result=None):
 
 def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
     """Take jobs until there is none, the day's share is done or nobody answers. Whatever goes wrong, a job stays in the queue."""
-    ask, done = ask or reader.ask, []
+    done = []
     while len(done) < most:
         job = next_job(store, cfg)
         if job is None:
@@ -430,7 +430,7 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
             readers = [r for r in cfg["readers"] if job["kind"] in r.get("for", research.KINDS)]
             if job["kind"] == "challenge":            # somebody else, if there is somebody else
                 readers = sorted(readers, key=lambda r: r["name"] == body["by"]["judge"])
-            who, raw = ask(readers, question)
+            who, raw = ask(readers, question) if ask else reader.ask(readers, question, log=lambda line, t=t: reader._log(cfg, t, line))
         except reader.NoReader as e:
             store.give_back(job["id"], "no reader answered", min(wait, 180))
             store.tried("reader", False, "no reader answered")
@@ -446,6 +446,7 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
             done.append((t, f"later: {type(e).__name__}"))
             continue
         try:
+            body.setdefault("asked", {})[job["kind"]] = len(question)
             done.append((t, take(store, cfg, net, job, body, words, raw, who, scale)))
             store.tried("reader", True)
             store.tried("research", True)

@@ -111,18 +111,18 @@ Two ways, and the **lower** one counts.
 
 ### Margin and floor
 
-- **Margin of safety.** The less sure, the more comes off. Confidence is counted in points: ten for each of the nine tests that holds in the newest yearly report, five more when all nine held two years running, and five more for three. Having come through the ten-year door counts ten, up to 100 in all.
+- **Margin of safety.** The less sure, the more comes off. Confidence is counted in points: ten for each of the nine tests that holds in the newest yearly report, five more when all nine held two years running, and five more for three. Having come through the ten-year door counts twenty, up to 100 in all.
 
 | Points | Margin | |
 | --- | --- | --- |
-| 100 | 0% | all nine tests three years running, or all nine now and proven over ten years |
+| 100 | 0% | all nine tests three years running; or proven over ten years, and eight of the nine hold now |
 | 95 | 5% | |
 | 90 | 10% | all nine for the first time |
 | 80 | 15% | eight tests |
 | 70 | 20% | seven tests |
 | under 70, or the debt test fails | no price | the chance is then close to that of any company |
 
-  The margin pays for one thing only: the chance that the business doesn't make it, taken from the count above. A business that fell short was worth 0.55 of one that made it, five years on. The ten points for the ten-year door are our judgement where all nine don't hold now; the count says nothing about that case. The scale is a file, `data/scale.json`, and yours to change.
+  The margin pays for one thing only: the chance that the business doesn't make it, taken from the count above. A business that fell short was worth 0.55 of one that made it, five years on. The twenty points for the ten-year door are our judgement: the count speaks only of names that also hold all nine now. The scale is a file, `data/scale.json`, and yours to change.
 - **The bad case still has to beat a Treasury.** The price never goes above the one at which your *low* case still earns what the 10-year US Treasury pays. That yield is the only place where the outside world enters, along with exchange rates for companies that report in other money, and the federal funds rate for brokers that live on interest. There are no forecasts.
 
 A price has to survive both: it is never above worth less margin, and never above the one at which the low case still beats the Treasury.

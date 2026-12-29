@@ -113,8 +113,9 @@ class NoReader(Exception):
     """Nobody can read right now (no plan, limit reached, not signed in). The job waits."""
 
 
-def ask(readers, prompt, run=subprocess.run):
-    """Try each reader in turn. A reader is a command that takes the prompt on stdin and prints its answer."""
+def ask(readers, prompt, run=subprocess.run, log=None):
+    """Try each reader in turn. A reader is a command that takes the prompt on stdin and prints its answer. `log` hears of those
+    that failed when a later one answered."""
     why = []
     for r in readers:
         with tempfile.TemporaryDirectory() as empty:       # it sees no files: the report is not to be trusted
@@ -129,7 +130,10 @@ def ask(readers, prompt, run=subprocess.run):
             why.append(f"{r['name']}: exit {out.returncode} {(out.stderr or out.stdout or '')[-160:].strip()}")
             continue
         try:
-            return r["name"], answer_in(out.stdout)
+            answer = answer_in(out.stdout)
+            if why and log:
+                log("; ".join(why))
+            return r["name"], answer
         except ValueError as e:
             why.append(f"{r['name']}: {e}")
     raise NoReader("; ".join(why) or "no reader is set up")
