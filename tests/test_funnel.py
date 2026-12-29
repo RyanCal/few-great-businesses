@@ -790,9 +790,9 @@ class Review(unittest.TestCase):
         f = Path(tempfile.mkdtemp()) / "k.env"
         f.write_text("ALPACA_API_KEY=a\nALPACA_SECRET_KEY=b\n")
         a = quotes.Alpaca(Net(), {"env": str(f)})
-        self.assertEqual(a.closes(["BRK-B", "V"]), {"BRK-B": {"2026-12-01": 5.0}, "V": {"2026-12-01": 5.0}})
-        self.assertEqual(sorted(a.closes(["BRK-B", "BAD"])), ["BRK-B"])
-        self.assertIn("BRK.B,V", asked)
+        self.assertEqual(a.closes(["OLDN-B", "QFEN"]), {"OLDN-B": {"2026-12-01": 5.0}, "QFEN": {"2026-12-01": 5.0}})
+        self.assertEqual(sorted(a.closes(["OLDN-B", "BAD"])), ["OLDN-B"])
+        self.assertIn("OLDN.B,QFEN", asked)
 
 
 class Answers(unittest.TestCase):

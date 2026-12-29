@@ -8,14 +8,17 @@ You can run the first two yourself. The others need the SEC's data (1.5 GB for t
 
 | Test | Result |
 |---|---|
-| `python3 -m unittest`: {{N}} tests with invented companies, {{F}} of them for the funnel, no network | all pass |
+| `python3 -m unittest`: 235 tests with invented companies, 73 of them for the funnel, no network | all pass |
 | `python3 -m pricetopay demo`: 30 invented companies through all seven steps, over sixteen months | runs through in about five seconds; one enters the list because of a new report, one drops out of the queue, one leaves the list |
-| The real market: 7,930 companies from the SEC's file, read and screened | 6,583 have yearly figures; about seven minutes. 542 pass a door, 280 miss by one test, 2,498 fail, 4,610 can't be checked. Every one has its reason |
-| The same screen against our own earlier one, made with other code: 3,500 companies, 198 names | the new code gives 198 names too. 195 are the same; the three that went were mistakes of the *old* code, the three that came had been overlooked by it. On the old code's own figures the ten-year door gives exactly its 144 names |
-| A real year of the loop, replayed by filing date | 168 new names in, 128 out, 368 still in with a new yearly report; over half of it in February and March |
+| The real market: 7,930 companies from the SEC's file, read and screened | 6,583 have yearly figures; about seven minutes. 562 pass a door, 283 miss by one test, 2,470 fail, 4,615 can't be checked. Every one has its reason |
+| The same screen against our own earlier one, made with other code: 3,500 companies, 198 names | 191 of the 198 come out again, 7 don't, 5 are new. Each of the 12 was followed to its cause, and each time it was a mistake of the *old* code: dollars and yuan mixed, own funds or money under a name it didn't know, a wrong date |
+| The figures a price starts from, worked out by code alone, against 35 companies we had worked through by hand | half are within 2%, 28 of 35 within 10%. The others need what only a reader can find, or are companies we never made a price for |
+| The same for 60 companies that passed, drawn by lot | 56 can be worked out; for 13 of them the reader has to find a missing line first |
+| A real year of the loop, replayed by filing date | {{FLOW}} |
 | Six real companies that we had judged by hand, drawn by lot before the program was written, read by an AI that knew nothing of our verdicts | the same side six times out of six: three great, three turned down. More about it below |
-| The program killed at every single write to its databases, {{W}} places, in a story of three years | ends in the same state every time. Four places didn't, at first |
+| The program killed at every single write to its databases, 1,652 places, in a story of three years | ends in the same state every time. Four places didn't, at first |
 | The screen, the reading and the price with the AI switched off, and with one that answers nonsense | everything waits, nothing gets lost; what can't show its quote isn't believed |
+| A reviewer who had not written it, told to break the funnel | 20 faults, all fixed, each with a test of its own |
 
 ### Six real companies, read blind
 
@@ -26,6 +29,20 @@ We had worked through these six by hand weeks before: three great ones with a pr
 - **What that means:** two careful people don't agree within 10% on a price either. The program's middle case follows the company's own record by a fixed rule, and a reader can move it by 2 points at most. Against our own 33 worked-out cases that rule is neither too high nor too low in the middle, but single prices differ by a tenth to a third, both ways. Take a price from it as a place to start, look at the three cases with `explain`, and write your own.
 
 It's six companies. That shows the machinery works from end to end; it doesn't show how often it's wrong. And an AI may know these companies from its training: see [OTHERS.md](OTHERS.md) for what others found about that.
+
+### What the reviewer found in the funnel
+
+Again the worst ones, so that you know what kind of mistake to expect:
+
+- A share split after the newest report made the buy price ten times too high.
+- "I can't show it" on the question of honesty counted as nothing wrong.
+- An amount in the wrong unit, thousands of millions for millions, went straight into the price.
+- When share prices couldn't be fetched at that moment, the stricter of the two ways to a price was left out without a word.
+- A company that reports in euros got a price in euros that was shown as dollars.
+- One company whose figures couldn't be read stopped the search through the whole market, and nothing said so.
+- The page about weak bookkeeping stands at the end of a long report, and just the end was cut off.
+
+All are fixed, with a test for each. There will be others here too: the funnel is younger than the watch, and has seen fewer reviews.
 
 ## The watch: step 6
 

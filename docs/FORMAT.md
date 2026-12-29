@@ -169,8 +169,8 @@ The doors of the screen. Without this file the two in `pricetopay/screen.py` cou
 
 | It gets | It prints |
 | --- | --- |
-| `{"closes": ["V", "MA"], "days": 12}` | `{"closes": {"V": {"2026-12-24": 447.41, "2026-12-28": 447.90}}}` |
-| `{"splits": ["V"], "since": "2026-01-01", "until": "2026-12-31"}` | `{"splits": [["V", "2026-06-10", 4]]}`, or `{"splits": []}` when it doesn't know |
+| `{"closes": ["QFEN", "OSTR"], "days": 12}` | `{"closes": {"QFEN": {"2026-12-24": 547.41, "2026-12-28": 547.9}}}` |
+| `{"splits": ["QFEN"], "since": "2026-01-01", "until": "2026-12-31"}` | `{"splits": [["QFEN", "2026-06-10", 4]]}`, or `{"splits": []}` when it doesn't know |
 
 Prices are the ones of that day, not adjusted for later splits. The running day may hold the latest price. If the program fails, only that is written down, never what it printed, because that could hold a key.
 

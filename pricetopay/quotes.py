@@ -24,7 +24,7 @@ class Alpaca:
         self.headers = {"APCA-API-KEY-ID": env["ALPACA_API_KEY"], "APCA-API-SECRET-KEY": env["ALPACA_SECRET_KEY"]}
 
     def _asked(self, tickers, fetch):
-        """The SEC writes BRK-B, Alpaca BRK.B. One name that Alpaca doesn't know spoils the whole question: then each is asked by itself."""
+        """The SEC writes OLDN-B, Alpaca OLDN.B. One name that Alpaca doesn't know spoils the whole question: then each is asked by itself."""
         name = {t.replace("-", "."): t for t in tickers}
         try:
             return [(name.get(s, s), x) for s, x in fetch(list(name))]
@@ -104,8 +104,8 @@ class File:
 
 class Command:
     """Prices from a program of your own, for a broker or a key store this one doesn't know. It gets one JSON object on its input,
-    {"closes": ["V", "MA"], "days": 12} or {"splits": ["V"], "since": "2026-01-01", "until": "2026-12-31"}, and prints one:
-    {"closes": {"V": {"2026-12-24": 447.41}}} or {"splits": [["NVDA", "2024-06-10", 10]]}. Prices are unadjusted."""
+    {"closes": ["QFEN", "OSTR"], "days": 12} or {"splits": ["QFEN"], "since": "2026-01-01", "until": "2026-12-31"}, and prints one:
+    {"closes": {"QFEN": {"2026-12-24": 547.41}}} or {"splits": [["OSTR", "2026-06-10", 10]]}. Prices are unadjusted."""
 
     def __init__(self, net, settings):
         self.command = [os.path.expanduser(str(x)) for x in settings["command"]]
