@@ -15,20 +15,22 @@ You can run the first two yourself. The others need the SEC's data (1.5 GB for t
 | The figures a price starts from, worked out by code alone, against 35 companies we had worked through by hand | half are within 2%, 28 of 35 within 10%. The others need what only a reader can find, or are companies we never made a price for |
 | The same for 60 companies that passed, drawn by lot | 56 can be worked out; for 13 of them the reader has to find a missing line first |
 | A real year of the loop, replayed by filing date | {{FLOW}} |
-| Six real companies that we had judged by hand, drawn by lot before the program was written, read by an AI that knew nothing of our verdicts | the same side six times out of six: three great, three turned down. More about it below |
+| Six real companies that we had judged by hand, drawn by lot before the program was written, read by an AI that knew nothing of our verdicts | the same side six times out of six: three great, three turned down. Not so with a stricter second reader. More about it below |
 | The program killed at every single write to its databases, 1,652 places, in a story of three years | ends in the same state every time. Four places didn't, at first |
 | The screen, the reading and the price with the AI switched off, and with one that answers nonsense | everything waits, nothing gets lost; what can't show its quote isn't believed |
 | A reviewer who had not written it, told to break the funnel | 20 faults, all fixed, each with a test of its own |
 
 ### Six real companies, read blind
 
-We had worked through these six by hand weeks before: three great ones with a price, three turned down. The lot chose them before the first line of the funnel was written, and nothing was tuned on them. The reader was a mid-sized AI model, without web access, with nothing but the papers.
+We had worked through these six by hand before: three great ones with a price, three turned down. A lot chose them before the first line of the funnel was written. The reader was a mid-sized AI model with nothing but the papers. It didn't know our verdicts.
 
-- **Verdicts:** all three great ones came out great, all three others were turned down, each for a reason that also stands in our own notes. Two of the three we had called "good, not great"; the program was harsher and called them "no".
-- **Prices:** the first run showed three mistakes of the program. A share split from before the ten years made one market multiple far too low. One company books all its purchases under a name that means software, so its price was left to a person. And what spare money earns wasn't taken out, although the method says so. All are fixed. {{BLIND}}
-- **What that means:** two careful people don't agree within 10% on a price either. The program's middle case follows the company's own record by a fixed rule, and a reader can move it by 2 points at most. Against our own 33 worked-out cases that rule is neither too high nor too low in the middle, but single prices differ by a tenth to a third, both ways. Take a price from it as a place to start, look at the three cases with `explain`, and write your own.
+- **First run.** All three great ones came out great, all three others were turned down. Two of the prices were 11% and 20% under ours, and the third was left to a person. That showed three mistakes of the program: a share split from more than ten years ago spoilt a market multiple, one company books all its purchases under a name that means software, and what spare money earns wasn't taken out although the method says so.
+- **With an AI of another maker as the second reader.** It turned down all three great ones, because it took "not proven beyond doubt" for "wrong". We made its question clearer, and tried that on four other companies: it let one great one stand, and named one real weakness in another. Two readers can disagree, so there is `overrule` now.
+- **Last run, with the finished program** and the same AI reading twice, each time from scratch, because the other one had reached its limit: again three great and three turned down. One price is the same as ours. One is 11% lower, because we had expected more growth than the company's own record gives. For the third the reader didn't trust the last twelve months, said why, and left the price to a person.
 
-It's six companies. That shows the machinery works from end to end; it doesn't show how often it's wrong. And an AI may know these companies from its training: see [OTHERS.md](OTHERS.md) for what others found about that.
+What that means: the machinery works from end to end, and it errs on the careful side. It doesn't show how often it is wrong; that would take hundreds of companies and ten years. And an AI may know these companies from its training: see [OTHERS.md](OTHERS.md) for what others found about that.
+
+**A price from it is a place to start.** The middle case follows a company's own record by a fixed rule. Against 33 other companies we had worked through by hand, that rule is neither too high nor too low in the middle, but single prices differ by a tenth to a third, both ways. Look at the three cases with `explain`. If you know better, write your own.
 
 ### What the reviewer found in the funnel
 
