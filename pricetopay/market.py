@@ -105,6 +105,8 @@ def yearly(j):
                 currency = unit
         for end, x in best.items():
             years.setdefault(end, {})[key] = x[0]
+            if key == "shares":
+                years[end]["shares_filed"] = x[1]          # a split since then isn't in it yet
         got = best and _running(key, best, running)
         if got:
             ttm[key] = got[0]

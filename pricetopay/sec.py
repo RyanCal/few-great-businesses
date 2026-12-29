@@ -54,9 +54,14 @@ class Fact:
         return (D(self.end) - D(self.start)).days + 1 if self.start else 0
 
 
-def listing(net, cik, forms=FORMS, since=None):
+def about(net, cik):
+    """What the SEC says of a company: its kind of business, and everything it ever filed."""
+    return net.json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")
+
+
+def listing(net, cik, forms=FORMS, since=None, j=None):
     """All reports of a company, newest first."""
-    j = net.json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")
+    j = j or about(net, cik)
     pages = [j["filings"]["recent"]]
     if since:
         for f in j["filings"].get("files", []):
@@ -153,9 +158,9 @@ def instance_name(net, filing):
     return max(good, key=len) if len(good) > 1 else good[0]
 
 
-def papers(net, filing):
+def papers(net, filing, folder=None):
     """The names of the pages sent with a filing, the largest first (pages the SEC draws itself left out)."""
-    items = net.json(filing.folder + "/index.json")["directory"]["item"]
+    items = net.json((folder or filing.folder) + "/index.json")["directory"]["item"]
     names = [(int(i.get("size") or 0), i["name"]) for i in items
              if i["name"].lower().endswith((".htm", ".html")) and not re.match(r"(R\d+\.|.*-index)", i["name"])]
     return [n for _, n in sorted(names, reverse=True)]
