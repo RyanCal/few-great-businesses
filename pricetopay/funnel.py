@@ -354,7 +354,6 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
 
 
 def _priced(store, cfg, net, job, body, a, p, scale):
-    cik, t = body["cik"], job["ticker"]
     if a["unsure"]:
         return _yours(store, job, p, f"the reader doesn't trust the figures for a price: {a['unsure']}", a)
     try:
@@ -362,8 +361,14 @@ def _priced(store, cfg, net, job, body, a, p, scale):
         watch.add_company(store, cfg, net, c, scale)
     except (Unclear, watch.Refused, ZeroDivisionError) as e:
         return _yours(store, job, p, f"the sum doesn't work out: {e}", a)
+    return _arrived(store, job, body, scale, {"by": body["by"]["price"], **a})
+
+
+def _arrived(store, job, body, scale, result):
+    """The company is in the watch. The rest is one change: its first answers, its status, its place and the message."""
+    cik, t = body["cik"], job["ticker"]
     with store.whole():
-        c = store.company(t)
+        p, c = place(store, cik), store.company(t)
         _answered(store, c, body)
         if scale and c["status"] == "becoming" and goals.points(store, c) >= scale["move_up"]["points"]:
             c["status"] = "great"               # it has already proven what the scale asks for
@@ -372,7 +377,7 @@ def _priced(store, cfg, net, job, body, a, p, scale):
         price = watch.money(last["new"]) if last and last["new"] is not None else None
         why = json.loads(last["body"]).get("no") if last and last["body"] else ""
         words = f"buy price {price}" if price else f"no buy price: {why or 'the sums give none above zero'}"
-        store.leave_job(job["id"], "done", {"by": body["by"]["price"], **a})
+        store.leave_job(job["id"], "done", result)
         move(store, cik, t, p["name"], "list", f"{research.VERDICTS[c['status']]}, {words}. {c['why']}")
         store.say(f"new:{cik}:{body['year_end']}", f"{p['name']} is new on the list, as {research.VERDICTS[c['status']]}: {words}.\n\n{c['why']}\n"
                   f"Against it: {body['challenge']['against'] or body['judge']['against']}\nAll of it: `why {t}`")
@@ -409,8 +414,8 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
         wait = min(24 * 60, 30 * 2 ** min(job["tries"], 6))
         p = place(store, json.loads(job["body"])["cik"])
         try:
-            made = _made(store, job)
-            if made:                    # stopped between the list and the end of the job
+            made = _made(store, job, scale)
+            if made:
                 done.append((t, made))
                 continue
             body, words, question = prepare(store, cfg, market, net, job, src)
@@ -454,16 +459,12 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
     return done
 
 
-def _made(store, job):
-    c = store.company(job["ticker"])
-    if job["kind"] != "price" or not c or c.get("notes") != f"funnel {json.loads(job['body']).get('key')}" or c["status"] == "out":
+def _made(store, job, scale):
+    """Stopped between the list and the end of the job: only the end is left to do."""
+    c, body = store.company(job["ticker"]), json.loads(job["body"])
+    if job["kind"] != "price" or not c or c.get("notes") != f"funnel {body.get('key')}" or c["status"] == "out" or place(store, body["cik"])["place"] != "price":
         return None
-    p = place(store, c["cik"])
-    last = store.buy(job["ticker"])
-    with store.whole():
-        store.leave_job(job["id"], "done", {}, "it was on the list already")
-        move(store, c["cik"], c["ticker"], p["name"], "list", f"{research.VERDICTS[c['status']]}, buy price {watch.money(last['new'] if last else None)}. {c['why']}")
-    return "on the list"
+    return _arrived(store, job, body, scale, {})
 
 
 # -- what to show --------------------------------------------------------------------------------------------------------------------------
