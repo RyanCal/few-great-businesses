@@ -2,7 +2,7 @@
 
 data = "data"                          # beside this file; everything the watch knows lives there
 contact = ""     # your own mail address, or the path of a file that holds it. The SEC wants it, nobody else gets it, and nothing runs without it
-timezone = "Europe/Berlin"
+timezone = "America/New_York"          # yours
 quiet = ["21:30", "08:00"]             # no messages in between
 yearly_return = 0.09                   # what you ask of your money, a year
 
