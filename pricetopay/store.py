@@ -126,8 +126,9 @@ class Store:
             for k in ("prices", "reports"):
                 self.run("UPDATE OR REPLACE step SET name=? WHERE name=?", f"{k} {new}", f"{k} {old}")
             c = self.company(old)
-            self.run("DELETE FROM company WHERE ticker=?", old)
-            self.save_company({**c, "ticker": new})
+            if c:                   # one that still waits in the funnel has no file yet
+                self.run("DELETE FROM company WHERE ticker=?", old)
+                self.save_company({**c, "ticker": new})
 
     # -- buy prices -----------------------------------------------------------------
 

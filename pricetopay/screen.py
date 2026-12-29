@@ -90,7 +90,10 @@ def _ends(y, today, least, most):
     ends = sorted(y["years"])[-most:]
     if not ends:
         raise Blind("it reports no yearly sales or no operating cash flow, like most banks, funds and shells")
-    if ends[-1] < (D(today) - timedelta(days=570)).isoformat():
+    long_ago = (D(today) - timedelta(days=570)).isoformat()
+    if ends[-1] < long_ago:
+        if any(x and x[0] >= long_ago for x in y["latest"].values()):         # its balances go on, so it hasn't stopped
+            raise Blind(f"it still reports, but gives its yearly sales or operating cash flow since {ends[-1]} a name this program doesn't know")
         raise Old(f"its last yearly report is from {ends[-1]}")
     if len(ends) < least:
         raise Blind(f"it has reported {len(ends)} full year{'s' if len(ends) != 1 else ''}, and this takes {least}")

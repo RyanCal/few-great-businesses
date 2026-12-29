@@ -37,8 +37,13 @@ class Refused(Exception):
     """A company file that doesn't hold together. The message says what to do."""
 
 
-def add_company(store, cfg, net, c, scale=None, back=False):
-    """Take a company into the watch, or take a changed file. Its published price must follow from its own inputs."""
+class Taken(Exception):
+    """Somebody else has put this company on the list in the meantime."""
+
+
+def add_company(store, cfg, net, c, scale=None, back=False, unless=None):
+    """Take a company into the watch, or take a changed file. Its published price must follow from its own inputs. `unless` looks at
+    the file that stands there, in the same moment, and may keep it."""
     from .checks import company_file
     company_file(c, scale, (store.clock().date() + timedelta(days=1)).isoformat())       # it may be tomorrow already where the file was written
     c.setdefault("tags", {})
@@ -61,7 +66,7 @@ def add_company(store, cfg, net, c, scale=None, back=False):
         for x in store.companies():             # one company, a new ticker: everything known of it moves along
             if x["cik"] == c["cik"]:
                 store.rename(x["ticker"], t)
-                return add_company(store, cfg, net, c, scale, back)
+                return add_company(store, cfg, net, c, scale, back, unless)
     for s in c["splits"]:                       # a file from before a split still counts in the old shares
         if s["date"] > r["date"] and not s.get("counted"):
             models.split_review(c, s["ratio"])
@@ -82,6 +87,8 @@ def add_company(store, cfg, net, c, scale=None, back=False):
     except Unclear:
         pass
     with store.whole():         # refused means nothing of it stays
+        if unless and unless(store.company(t)):
+            raise Taken
         if old:
             goals.forget_changed(store, t, goals.goals_of(store, old), goals.goals_of(store, c))
             goals.forget_after(store, t, want)

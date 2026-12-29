@@ -288,7 +288,8 @@ class Words:
                     continue
                 v = float(figure.replace(",", ""))
                 named = {"b": 1000, "m": 1, "t": .001, "k": .001}.get(word[:1].lower())
-                for k in (named,) if named else (u,) if u else (1, .001):
+                dollars = (.000001,) if v >= 1e6 else ()                    # “a loan of $300,000,000”, whatever the tables count in
+                for k in (named,) if named else ((u,) if u else (1, .001)) + dollars:
                     if .55 * v * k - .51 <= abs(millions) <= 1.02 * v * k + .51:
                         return True
         return False
@@ -331,6 +332,7 @@ def check_challenge(j, words):
     faults, falls, unshown = [], [], []
     if j.get("verdict") not in ("stands", "falls"):
         faults.append("`verdict` has to be stands or falls")
+        unshown.append(_say(j.get("reason"), 200) or "it gave no verdict")            # no yes and no no: a person has to look
     for f in j.get("falls") or []:
         if not isinstance(f, dict) or f.get("question") not in QUESTIONS:
             faults.append(f"a fall without one of the six questions: {_say(f, 120)}")
@@ -350,6 +352,7 @@ def check_price(j, words, body):
     faults, out = [], {"why": _say(j.get("why"), 240), "unsure": _say(j.get("unsure_because")) if j.get("verdict") == "unsure" else "", "steps": [], "debt": []}
     if j.get("verdict") not in ("agree", "unsure"):
         faults.append("`verdict` has to be agree or unsure")
+        out["unsure"] = _say(j.get("unsure_because")) or "it gave no verdict, neither agree nor unsure"
     if j.get("verdict") == "unsure" and not out["unsure"]:
         out["unsure"] = "the reader doesn't trust the figures and gave no reason"
     end = body["sums"]["period_end"]
@@ -363,6 +366,7 @@ def check_price(j, words, body):
                                  **({"quarter_end": s["quarter_end"]} if s["kind"] == "one-off" else {})})
         else:
             faults.append(f"a step without a quote that holds its amount, or from outside the twelve months to {end}: {_say(s, 200)}")
+            out["unshown"] = out.get("unshown", []) + [_say(s.get("name"), 80) or "a step without a name"]
     for k in body["sums"].get("no_line_for", []):
         if not any(k.replace("_", " ") in x["name"].lower().replace("_", " ") and x["millions"] < 0 for x in out["steps"]) and not out["unsure"]:
             faults.append(f"no step for {k}: the report has no line for it that the code knows, so it has to come from you")
@@ -373,6 +377,7 @@ def check_price(j, words, body):
             out["debt"].append({"name": _say(s["name"], 80), "millions": s["millions"], "kind": "every-year", "source": f"“{_say(s['quote'], 200)}”"})
         else:
             faults.append(f"debt or money without a quote that holds its amount: {_say(s, 200)}")
+            out["unshown"] = out.get("unshown", []) + [_say(s.get("name"), 80) or "a debt without a name"]
     g, (g1, g2) = j.get("growth") if isinstance(j.get("growth"), dict) else {}, body["sums"]["growth"]
     n1, n2 = g.get("g1"), g.get("g2")
     if not reader._number(n1) or not reader._number(n2):
@@ -511,7 +516,9 @@ def sums(store, cfg, net, c, y, src=None):
     days, splits = {}, []
     if src is not None:
         days = src.closes([t], days=3700, now=store.clock()).get(t, {})
-        splits = src.splits([t], (today - timedelta(days=SPLITS_BACK)).isoformat(), today.isoformat())
+        for x in sorted(src.splits([t], (today - timedelta(days=SPLITS_BACK)).isoformat(), today.isoformat()), key=lambda x: x[1]):
+            if not watch.split_known({"splits": [{"date": d, "ratio": k} for _, d, k in splits]}, x[1], x[2]):
+                splits.append(x)            # two sources may date the same split a day or two apart
     c["splits"] = [{"date": d, "ratio": k} for _, d, k in splits if d > (today - timedelta(days=1500)).isoformat()]
     c["review"] = {"date": today.isoformat(), "by": "", "filing": {"form": newest.form, "accession": newest.accession, "period_end": newest.period_end}}
     watch.fetch_reports(store, net, c, newest.accession)
@@ -553,8 +560,7 @@ def _growths(y):
 
 def company_file(store, cfg, place, body, a, scale):
     """The file the watch reads, out of what the readers said and the code counted."""
-    s, today = body["sums"], store.clock().date().isoformat()
-    steps = list(a["steps"])
+    s, steps = body["sums"], list(a["steps"])        # dated the day of the sums: a split since then isn't in them, and the watch applies it
     plain = s["free_cash_flow"] + sum(x["millions"] for x in steps)
     if s["interest_after_tax"]:
         what = "interest after tax, less what the spare money earns" if s["interest_after_tax"] > 0 else "what the spare money earns, after tax and interest"
@@ -571,7 +577,7 @@ def company_file(store, cfg, place, body, a, scale):
     return {
         "format": 1, "ticker": place["ticker"], "name": body["company"], "cik": place["cik"], "status": "great" if proven else "becoming", "model": "free-cash-flow",
         "report_currency": body["currency"], "price_currency": "USD", "round_to": 5 if start * 20 > 75 else 1, "why": a["why"],
-        "review": {"date": today, "by": " and ".join(dict.fromkeys(body["by"][k] for k in KINDS)) + ", checked by code",
+        "review": {"date": s["made"][:10], "by": " and ".join(dict.fromkeys(body["by"][k] for k in KINDS)) + ", checked by code",
                    "filing": {"form": s["form"], "accession": s["accession"], "period_end": s["period_end"]},
                    **({"fx": fx} if body["currency"] != "USD" else {}), "start": round(start, 4), "net": round(net, 4), "start_why": "the last twelve months" + (" with the steps below" if steps else ", taken as they are"),
                    "adjustments": steps, "net_adjustments": a["debt"]},

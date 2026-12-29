@@ -8,17 +8,17 @@ You can run the first two yourself. The others need the SEC's data (1.5 GB for t
 
 | Test | Result |
 |---|---|
-| `python3 -m unittest`: 235 tests with invented companies, 73 of them for the funnel, no network | all pass |
+| `python3 -m unittest`: 250 tests with invented companies, 88 of them for the funnel, no network | all pass |
 | `python3 -m pricetopay demo`: 30 invented companies through all seven steps, over sixteen months | runs through in about five seconds; one enters the list because of a new report, one drops out of the queue, one leaves the list |
 | The real market: 7,930 companies from the SEC's file, read and screened | 6,583 have yearly figures; about seven minutes. 562 pass a door, 283 miss by one test, 2,470 fail, 4,615 can't be checked. Every one has its reason |
 | The same screen against our own earlier one, made with other code: 3,500 companies, 198 names | 191 of the 198 come out again, 7 don't, 5 are new. Each of the 12 was followed to its cause, and each time it was a mistake of the *old* code: dollars and yuan mixed, own funds or money under a name it didn't know, a wrong date |
 | The figures a price starts from, worked out by code alone, against 35 companies we had worked through by hand | half are within 2%, 28 of 35 within 10%. The others need what only a reader can find, or are companies we never made a price for |
 | The same for 60 companies that passed, drawn by lot | 56 can be worked out; for 13 of them the reader has to find a missing line first |
-| A real year of the loop, replayed by filing date | {{FLOW}} |
+| A real year of the loop, replayed by filing date | From December 2025 to December 2026: 527 pass at the start and 562 at the end. 174 new names come in, 139 drop out, and 379 of those that stay bring a new yearly report. More than half of the new names come in February |
 | Six real companies that we had judged by hand, drawn by lot before the program was written, read by an AI that knew nothing of our verdicts | the same side six times out of six: three great, three turned down. Not so with a stricter second reader. More about it below |
 | The program killed at every single write to its databases, 1,652 places, in a story of three years | ends in the same state every time. Four places didn't, at first |
 | The screen, the reading and the price with the AI switched off, and with one that answers nonsense | everything waits, nothing gets lost; what can't show its quote isn't believed |
-| A reviewer who had not written it, told to break the funnel | 20 faults, all fixed, each with a test of its own |
+| Two reviewers who had not written it, one after the other, told to break the funnel | 30 faults and a few rare ones, all fixed, nearly all with a test of their own. The first found 20. The second looked only at the mending of those, and found ten more in it |
 
 ### Six real companies, read blind
 
@@ -32,7 +32,7 @@ What that means: the machinery works from end to end, and it errs on the careful
 
 **A price from it is a place to start.** The middle case follows a company's own record by a fixed rule. Against 33 other companies we had worked through by hand, that rule is neither too high nor too low in the middle, but single prices differ by a tenth to a third, both ways. Look at the three cases with `explain`. If you know better, write your own.
 
-### What the reviewer found in the funnel
+### What the reviewers found in the funnel
 
 Again the worst ones, so that you know what kind of mistake to expect:
 
@@ -42,9 +42,12 @@ Again the worst ones, so that you know what kind of mistake to expect:
 - When share prices couldn't be fetched at that moment, the stricter of the two ways to a price was left out without a word.
 - A company that reports in euros got a price in euros that was shown as dollars.
 - One company whose figures couldn't be read stopped the search through the whole market, and nothing said so.
+- A second reader that wrote "fails" where "falls" was asked was taken for one with nothing against the company.
+- One question that no AI wanted to answer was asked again for ever (473 times in two months of a trial), and nothing said so.
+- A company you had put on the list yourself could be thrown off it, because it had given its sales another name.
 - The page about weak bookkeeping stands at the end of a long report, and just the end was cut off.
 
-All are fixed, with a test for each. There will be others here too: the funnel is younger than the watch, and has seen fewer reviews.
+All are fixed, with a test for each. There will be others: the funnel is younger than the watch, and has seen fewer reviews. The second review says as much: all ten of its faults were repairs that had stopped halfway or broken something else.
 
 ## The watch: step 6
 

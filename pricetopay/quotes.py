@@ -138,6 +138,17 @@ class Command:
         return [(t, day, float(ratio)) for t, day, ratio in got or [] if t in tickers and since <= day <= until]
 
 
+class Closed:
+    """A source that can't be opened. Whoever asks it hears why, and waits."""
+
+    def __init__(self, why):
+        self.why = why
+
+    def closes(self, *a, **k):
+        raise Offline(f"no share prices: {self.why}")
+    splits = closes
+
+
 class Two:
     """Two sources, each holding the other to account. A price counts when both say about the same, or when only one has it.
     Where they differ, neither counts until they agree again: no message can come from one wrong price."""

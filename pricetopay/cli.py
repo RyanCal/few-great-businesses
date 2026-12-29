@@ -66,9 +66,12 @@ def cmd_start(cfg, store, a):
         rates.fetch(store, net, ("EUR",))
         store.tried("rates", True)
     funnel.start(store, cfg, m, net, lambda x: print(x, flush=True))
+    src = _source(net, cfg)
+    if isinstance(src, quotes.Closed):
+        print(f"Step 5 waits, because there are no share prices yet: {src.why}")
     if cfg["readers"]:
         print("Steps 3 to 5. The readers begin", flush=True)
-        for t, what in funnel.work(store, cfg, m, net, scale, a.most, src=_source(net, cfg)):
+        for t, what in funnel.work(store, cfg, m, net, scale, a.most, src=src):
             print(f"  {t}: {what}", flush=True)
     else:
         print("Steps 3 to 5 wait: no reader is set up. `jobs` writes the questions as files for any AI or person")
@@ -79,10 +82,11 @@ def cmd_start(cfg, store, a):
 
 
 def _source(net, cfg):
+    """Where share prices come from. One that can't be opened, for want of a key, makes the prices wait, never go without."""
     try:
         return quotes.source(net, cfg["prices"])
-    except (Offline, OSError):
-        return None
+    except (Offline, OSError) as e:
+        return quotes.Closed(str(e))
 
 
 def cmd_funnel(cfg, store, a):

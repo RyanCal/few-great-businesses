@@ -84,11 +84,11 @@ class Screen(unittest.TestCase):
         self.assertIn("net debt", a["reason"])
 
     def test_what_cannot_be_told_is_not_a_failure(self):
-        old, short, none, gap = figures(last=2023), figures(years=3), {**figures(), "years": {}}, figures()
+        old, short, none, gap = figures(last=2023, latest={"cash": ("2023-12-31", 100e6)}), figures(years=3), {**figures(), "years": {}}, figures()
         for e in list(gap["years"])[3:6]:
             del gap["years"][e]
         silent = figures(operating_income=None, pretax_income=None)
-        for y, words in ((old, "last yearly report"), (short, "has reported 3 full years"), (none, "no yearly sales"), (gap, "a year is missing"), (silent, "neither an operating profit")):
+        for y, words in ((old, "last yearly report"), (figures(last=2023), "a name this program doesn't know"), (short, "has reported 3 full years"), (none, "no yearly sales"), (gap, "a year is missing"), (silent, "neither an operating profit")):
             a = self.ask(y)
             self.assertEqual((a["result"], words in a["reason"]), ("can't be checked", True), a["reason"])
 
@@ -507,7 +507,8 @@ class Review(unittest.TestCase):
             w.firms[0].says["goes-on"] = lambda y, f=w.firms[0].says["goes-on"]: (f(y) if callable(f) else f) + " In September we were refunded $40 million of duties."
             self.judge(w, lambda a: a[part].append({"name": "duties", "millions": 40000, "kind": "every-year", "quote": said}), "Two readers have found")
             w.read()
-            self.assertEqual(w.store.company("QFEN")["review"]["adjustments"][0]["name"][:8], "interest", part)
+            self.assertEqual((at(w, "QFEN"), w.store.company("QFEN")), ("yours", None), part)       # not dropped without a word either
+            self.assertIn("duties", why(w, "QFEN"))
         words = research.Words({"annual": "(in millions) (in millions) A long table with 40 and 50 and more. " + "x y z " * 200})
         self.assertFalse("A long table with 40 and 50 and more. " + "x y z " * 100 in words)
 
@@ -809,6 +810,198 @@ class Review(unittest.TestCase):
         self.assertEqual(a.closes(["OLDN-B", "QFEN"]), {"OLDN-B": {"2026-12-01": 5.0}, "QFEN": {"2026-12-01": 5.0}})
         self.assertEqual(sorted(a.closes(["OLDN-B", "BAD"])), ["OLDN-B"])
         self.assertIn("OLDN.B,QFEN", asked)
+
+
+class SecondReview(unittest.TestCase):
+    """Ten faults a second reviewer found in the mending of the first twenty, and three rarer ones."""
+    judge = Review.judge
+    JUDGES, CHECKS, PRICES = "You judge one business", "A first reader has called", "Two readers have found"
+
+    def test_1_a_split_while_the_price_question_waits(self):
+        w, plain = begin(world("QFEN")), begin(world("QFEN"))
+        plain.read()
+        w.prices.splits = lambda t, since, until: [("QFEN", "2026-12-02", 10.0)] if since < "2026-12-02" <= until else []
+        w.left = 2                                  # the reader's limit is reached before the price
+        w.read()
+        w.left = 99
+        w.at += timedelta(days=3)
+        w.read()
+        self.assertEqual(w.store.company("QFEN")["review"]["date"], "2026-12-01")
+        watch.look_at_prices(w.store, w.cfg, w.prices)
+        self.assertAlmostEqual(w.store.buy("QFEN")["raw"] * 10, plain.store.buy("QFEN")["raw"], 0)
+
+    def test_1b_two_sources_date_a_split_three_days_apart(self):
+        w, plain = world("QFEN"), begin(world("QFEN"))
+        plain.read()
+        w.prices.splits = lambda t, since, until: [x for x in (("QFEN", "2026-11-20", 10.0), ("QFEN", "2026-11-23", 10.0)) if since < x[1] <= until]
+        begin(w).read()
+        self.assertAlmostEqual(w.store.buy("QFEN")["raw"] * 10, plain.store.buy("QFEN")["raw"], 0)
+
+    def test_2_a_no_in_the_wrong_word_is_no_yes(self):
+        def fraud(a):
+            a.clear()
+            a.update(verdict="fails", reason="This is a fraud", falls=[])
+        for change, kind in ((fraud, self.CHECKS), (lambda a: a.update(verdict="disagree", unsure_because="a finance arm blurs it"), self.PRICES)):
+            w = begin(world("QFEN"))
+            self.judge(w, change, kind)
+            w.read()
+            self.assertEqual(at(w, "QFEN"), "yours")
+            self.assertRegex(why(w, "QFEN"), "fraud|finance arm")
+
+    def test_3_a_price_source_that_cannot_be_opened(self):
+        w = begin(world("QFEN"))
+        there = w.prices
+        w.prices = cli._source(None, {"prices": {"source": "alpaca", "env": "/nowhere/keys.env"}})
+        w.read()
+        self.assertEqual(at(w, "QFEN"), "price")
+        w.prices = there
+        w.at += timedelta(days=2)
+        w.read()
+        self.assertIsNotNone(w.store.company("QFEN")["market_multiple"])
+
+    def test_4_sales_under_another_name_and_silence(self):
+        done = begin(world("QFEN"))
+        done.read()
+        for mine in (True, False):
+            w = begin(world("QFEN"))
+            if mine:
+                c = {**json.loads(json.dumps(done.store.company("QFEN"))), "notes": "mine"}
+                watch.add_company(w.store, w.cfg, w.sec, c, w.scale)
+                funnel.added(w.store, c)
+            else:
+                w.read()
+            y = w.market.figures(9900000001)[0]
+            old = {**y, "years": {e: a for e, a in y["years"].items() if e < "2025"}}
+            w.at = w.at.replace(year=2027, month=2)
+            for latest, stays in ((y["latest"], True), ({k: ("2024-12-31", v[1]) for k, v in y["latest"].items()}, mine)):
+                w.market.save(9900000001, {**old, "latest": latest})
+                funnel.screen_one(w.store, w.cfg, w.market, screen.DOORS, 9900000001)
+                self.assertEqual(at(w, "QFEN"), "list" if stays else "left")
+                self.assertEqual(w.store.buy("QFEN")["new"] is not None, stays)
+            self.assertEqual(sum("none has come since" in m for m in w.messages()), 1)
+
+    def test_5_dollars_in_a_report_that_counts_in_millions(self):
+        words = research.Words({"annual": "(in millions) (in millions) We owe $300,000,000 to our banks. We owe others $40,000 of it."})
+        self.assertTrue(words.hold("We owe $300,000,000 to our banks", -300))
+        self.assertFalse(words.hold("We owe others $40,000 of it", -40))
+
+    def test_6_one_question_nobody_can_answer(self):
+        w = begin(world("QFEN", "MDYK"))
+        w.cfg["readers"], asked = [{"name": "ai", "command": ["ai"]}], []
+
+        def ai(cmd, input=None, **k):
+            name = json.JSONDecoder().raw_decode(input[input.index("WHAT THE CODE HAS\n") + 18:])[0]["company"]
+            asked.append(name)
+            text = "I can't help with that." if name.startswith("Quillfen") else json.dumps(w._answer([], input)[1])
+            return type("Out", (), {"returncode": 0, "stdout": text, "stderr": ""})
+        for _ in range(12):
+            funnel.work(w.store, w.cfg, w.market, w.sec, w.scale, 9, ask=lambda r, q: reader.ask(r, q, run=ai), src=w.prices)
+            w.at += timedelta(days=2)
+        self.assertEqual((at(w, "QFEN"), at(w, "MDYK") == "judge"), ("yours", False))
+        self.assertEqual(len([a for a in asked if a.startswith("Quillfen")]), reader.GIVE_UP)
+        self.assertRaises(reader.NoUse, reader.ask, w.cfg["readers"], "x" + "WHAT THE CODE HAS\n" + json.dumps({"company": "Quillfen"}), ai)
+
+    def test_7_something_that_can_never_be_fetched(self):
+        w = begin(world("QFEN"))
+
+        def closes(*a, **k):
+            raise Offline("data.example: HTTP 400")
+        w.prices.closes = closes
+        for _ in range(40):
+            w.read()
+            w.at += timedelta(days=1)
+        self.assertEqual(at(w, "QFEN"), "price")
+        self.assertEqual(sum("can't be fetched" in m and "HTTP 400" in m for m in w.messages()), 1)
+
+    def test_8_overrule_never_goes_past_honesty(self):
+        w = begin(world("QFEN"))
+        q = w.firms[0].says["moat"].split(". ")[0]
+        self.judge(w, lambda a: a.update(verdict="falls", falls=[{"question": "management", "say": "they borrow to buy shares", "quote": q},
+                                                                {"question": "honest", "say": "the SEC has a case", "quote": "words that stand nowhere"}]), self.CHECKS)
+        w.read()
+        self.assertFalse([m for m in w.messages() if "overrule" in m])
+        self.assertIn("honesty", funnel.overrule(w.store, "QFEN"))
+        self.assertEqual(at(w, "QFEN"), "no")
+        w = begin(world("QFEN"))                    # out and back in one year, and now the first reader says no
+        w.left = 2
+        w.read()
+        self.out_and_in(w)
+        w.left = 99
+        self.judge(w, lambda a: a["answers"].update(honest={"ok": False, "say": "a suit by its own investors is open", "quote": q}), self.JUDGES)
+        w.read()
+        self.assertIn("nothing to overrule", funnel.overrule(w.store, "QFEN"))
+        self.assertEqual(at(w, "QFEN"), "no")
+
+    def out_and_in(self, w, cik=9900000001):
+        y = w.market.figures(cik)[0]
+        w.market.save(cik, {**y, "years": dict(list(y["years"].items())[-3:])})
+        funnel.screen_one(w.store, w.cfg, w.market, screen.DOORS, cik)
+        self.assertEqual(at(w, "QFEN"), "unknown")
+        w.market.save(cik, y)
+        funnel.screen_one(w.store, w.cfg, w.market, screen.DOORS, cik)
+
+    def test_9_a_year_that_is_all_the_reader_s(self):
+        w, real = begin(world("QFEN")), research.sums
+        w.firms[0].says["goes-on"] = "Growth goes on. We put $300 million into stock."
+        self.judge(w, lambda a: a["steps"].append({"name": "stock", "millions": 300, "kind": "every-year", "quote": "We put $300 million into stock."}), self.PRICES)
+        research.sums = lambda *a, **k: {**real(*a, **k), "free_cash_flow": -5.0}
+        try:
+            w.read()
+        finally:
+            research.sums = real
+        self.assertEqual(at(w, "QFEN"), "yours")
+
+    def test_10_the_same_thing_twice_in_a_year_is_said_twice(self):
+        w = begin(world("QFEN"))
+        self.judge(w, lambda a: a.update(verdict="unsure", unsure_because="a deal has just closed"), self.PRICES)
+        w.read()
+        w.at += timedelta(days=20)
+        self.out_and_in(w)
+        w.read()
+        self.assertEqual(sum("a deal has just closed" in m for m in w.messages()), 2)
+
+    def test_11_rarer_a_file_of_your_own_in_the_same_second(self):
+        done = begin(world("QFEN"))
+        done.read()
+        w, real = begin(world("QFEN")), research.company_file
+
+        def meanwhile(*a, **k):
+            mine = {**json.loads(json.dumps(done.store.company("QFEN"))), "notes": "mine"}
+            watch.add_company(w.store, w.cfg, w.sec, mine, w.scale)
+            funnel.added(w.store, mine)
+            return real(*a, **k)
+        research.company_file = meanwhile
+        try:
+            w.read()
+        finally:
+            research.company_file = real
+        self.assertEqual((w.store.company("QFEN")["notes"], w.store.company("QFEN")["status"], at(w, "QFEN")), ("mine", "great", "list"))
+
+    def test_12_rarer_a_figure_that_is_empty(self):
+        w, real = world("QFEN", "OSTR"), None
+        real = w.sec.companyfacts
+
+        def empty(firm):
+            j = real(firm)
+            for f in j["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]:
+                if firm.ticker == "QFEN" and f["end"] == "2020-12-31":
+                    f["val"] = None
+            return j
+        w.sec.companyfacts = empty
+        begin(w)
+        self.assertIsNotNone(at(w, "OSTR"))
+
+    def test_13_rarer_a_new_ticker_while_it_waits(self):
+        w = begin(world("QFEN"))
+        w.left = 2
+        w.read()
+        w.firms[0].ticker, w.left = "QVAL", 99
+        w.prices = Prices(w.firms)
+        w.go("2026-12-20")
+        funnel.look_at_market(w.store, w.cfg, w.market, w.sec)
+        w.read()
+        self.assertIsNone(w.store.company("QFEN"))
+        self.assertIsNotNone(w.store.company("QVAL")["market_multiple"])
 
 
 class Answers(unittest.TestCase):

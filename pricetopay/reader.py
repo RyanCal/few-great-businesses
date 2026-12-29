@@ -113,6 +113,10 @@ class NoReader(Exception):
     """Nobody can read right now (no plan, limit reached, not signed in). The job waits."""
 
 
+class NoUse(NoReader):
+    """All of them answered, and none in a way that can be used. That lies with this question, not with the readers."""
+
+
 def secrets(cfg):
     """The keys this program knows of. No answer that holds one is taken, printed or kept."""
     from .config import env_file
@@ -128,7 +132,7 @@ def secrets(cfg):
 def ask(readers, prompt, run=subprocess.run, log=None, secret=()):
     """Try each reader in turn. A reader is a command that takes the prompt on stdin and prints its answer. `log` hears of those
     that failed when a later one answered. An answer with one of your keys in it is thrown away."""
-    why = []
+    why, answered = [], 0
     for r in readers:
         with tempfile.TemporaryDirectory() as empty:       # it sees no files: the report is not to be trusted
             env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "LANG", "USER", "XDG_RUNTIME_DIR", "TERM")}
@@ -140,6 +144,7 @@ def ask(readers, prompt, run=subprocess.run, log=None, secret=()):
                 continue
         if any(x in (out.stdout or "") + (out.stderr or "") for x in secret):
             why.append(f"{r['name']}: its answer held one of your keys and was thrown away. Something in a report made it look: take its tools away from it")
+            answered += 1
             continue
         if out.returncode != 0:
             why.append(f"{r['name']}: exit {out.returncode} {(out.stderr or out.stdout or '')[-160:].strip()}")
@@ -151,7 +156,8 @@ def ask(readers, prompt, run=subprocess.run, log=None, secret=()):
             return r["name"], answer
         except ValueError as e:
             why.append(f"{r['name']}: {e}")
-    raise NoReader("; ".join(why) or "no reader is set up")
+            answered += 1
+    raise (NoUse if readers and answered == len(readers) else NoReader)("; ".join(why) or "no reader is set up")
 
 
 def answer_in(printed):
@@ -509,6 +515,8 @@ def read_waiting(store, cfg, net, scale=None, most=3, ask=ask):
             words = text.plain(net.get(body["report"]["url"]))
             who, raw = ask([r for r in cfg["readers"] if "read" in r.get("for", ("read",))], prompt_of(body, words, cfg["reader_text"]),
                            **({"secret": secrets(cfg)} if ask is globals()["ask"] else {}))
+        except NoUse as e:
+            raw = e                               # they are there, and can't do this one
         except NoReader as e:
             store.give_back(job["id"], "no reader answered", min(wait, 180))
             store.tried("reader", False, "no reader answered")
@@ -520,6 +528,8 @@ def read_waiting(store, cfg, net, scale=None, most=3, ask=ask):
             _log(cfg, t, f"{type(e).__name__}: {e}")
             continue
         try:
+            if isinstance(raw, NoUse):
+                raise raw
             answer, dropped = check_answer(raw, words, body)
             bad = body.get("turned_away", [])
             if dropped and len(bad) < 2:          # once or twice more, with what was wrong

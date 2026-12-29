@@ -25,7 +25,11 @@ GONE_AFTER = 13                              # days a company has to be missing 
 KINDS_ASKED = research.KINDS
 FRESH = 7                                    # days after which a question that waited is made anew, with the papers of that day
 LOOK_OVER = 30                               # days after which those in the funnel and on the list go through the screen without a new report
+OFFLINE = 14                                 # days a question may fail to get its papers or prices before you hear of it
 BIG_STEPS, BIG_DEBT = .5, 3                  # what a reader may move by itself: half the free cash flow, three years of it in debt
+
+
+TROUBLE = ("the papers could not be made ready", "no reader gave an answer that can be used", "the answer could not be used")
 
 
 class Aside(Exception):
@@ -149,10 +153,12 @@ def _listed(store, cfg, who, c, best, answers, year, body, to, accession):
     result = None if old and old["place"] == "list" else "list"
     if answers and all(a.get("old") for a in answers):          # it has stopped reporting: no price can be trusted any more
         reason = f"{best['reason']}, and none has come since"
-        c["status"] = "out"
-        store.save_company(c)
-        _off(store, c, reason, f"silent:{who['cik']}:{best['reason'][-10:]}")
-        return to("left", reason)
+        if ours:
+            c["status"] = "out"
+            store.save_company(c)
+            _off(store, c, reason, f"silent:{who['cik']}:{store.stamp[:10]}")
+            return to("left", reason)
+        store.say(f"silent:{who['cik']}:{best['reason'][-10:]}", f"{c['name']}: {reason}. Its buy price rests on old figures.\nIt stays on the list, because you put it there.")
     seen = body.get("weak", [])
     weak = best["result"] == screen.FAILED
     if year and weak and year not in seen:
@@ -166,7 +172,7 @@ def _listed(store, cfg, who, c, best, answers, year, body, to, accession):
         reason = f"in two yearly reports running it neither passes the screen nor misses it by one test: {best['reason']}"
         c["status"] = "out"
         store.save_company(c)
-        _off(store, c, reason, f"left:{who['cik']}:{year}")
+        _off(store, c, reason, f"left:{who['cik']}:{store.stamp[:10]}")
         return to("left", reason, body={"weak": seen})
     proven = next((a for a in answers if a["door"] == "proven"), None)
     if proven and proven["result"] in (screen.FAILED, screen.NEAR) and c.get("base_points") == research.PROVEN_POINTS and str(c.get("notes", "")).startswith("funnel"):
@@ -373,6 +379,8 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
         return "asked again"
     if kind == "price" and "worst" not in a:
         raise ValueError("no worst case that can be used")
+    if kind == "price" and not a["unsure"] and a.get("unshown"):
+        a["unsure"] = f"the reader names {', '.join(a['unshown'])} and can't show the amount in the papers"
     if kind == "price" and not a["unsure"] and a.get("unfound"):
         a["unsure"] = f"the report has no line for {', '.join(a['unfound']).replace('_', ' ')} that the code knows, and the reader couldn't show one"
     body.pop("turned_away", None)
@@ -389,7 +397,7 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
         if kind == "challenge" and a["unshown"] and not a["falls"]:
             body[kind] = a
             _write(store, job, body)
-            return _yours(store, job, p, f"the second reader says that the case falls and can't show the place: {'; '.join(a['unshown'])[:400]}", a)
+            return _yours(store, job, p, f"the second reader doesn't let the case stand and can't show why in the papers: {'; '.join(a['unshown'])[:400]}", a)
         proven = p["door"] == "proven"
         answers = {**(a if kind == "judge" else body["judge"])["answers"]}
         if kind == "challenge":
@@ -403,7 +411,7 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
                            "against": a["against"]}}
         if v in ("great", "becoming"):
             nxt = "challenge" if kind == "judge" else "price"
-            store.add_job(f"{nxt}:{cik}:{year}", nxt, t, {k: x for k, x in body.items() if k != "sums"})
+            store.add_job(f"{nxt}:{cik}:{year}", nxt, t, _onward(body))
             reason = body["judge"]["reason"] if kind == "challenge" else a["reason"]
             note["judged"]["reason"] = reason
             move(store, cik, t, p["name"], nxt, f"{research.VERDICTS[v]} to the {'first' if kind == 'judge' else 'second'} reader too: {reason}".replace("first reader too", "first reader"), body=note)
@@ -412,10 +420,21 @@ def take(store, cfg, net, job, body, words, raw, who, scale):
         reason = "; ".join([f"{q.replace('-', ' ')}: {answers[q]['say']}" for q in no if q.replace("-", " ") not in blank] + ([f"not shown in the papers: {', '.join(blank)}"] if blank else []))
         note["judged"]["reason"] = reason
         move(store, cik, t, p["name"], "no", f"{research.VERDICTS[v]}. {reason}", body=note)
-        if kind == "challenge" and len(no) == 1 and no != ["honest"]:
-            store.say(f"split:{cik}:{year}", f"{p['name']}: the two readers don't agree. The first would own it, the second says no to one question of six, {reason}\n"
+        unshown = f"\nIt also said, without a place in the papers: {'; '.join(a['unshown'])[:400]}" if kind == "challenge" and a["unshown"] else ""
+        if kind == "challenge" and len(no) == 1 and _may_overrule(a):
+            store.say(f"split:{cik}:{year}", f"{p['name']}: the two readers don't agree. The first would own it, the second says no to one question of six, {reason}{unshown}\n"
                       f"It counts as turned down until its next yearly report. `why {t}` shows both sides. If the first one convinces you, `overrule {t}` sends it on to its price.")
         return "turned down: " + v
+
+
+def _onward(body):
+    """What the next question takes over from this one: not its sums, and not what went wrong on the way."""
+    return {k: x for k, x in body.items() if k not in ("sums", "checked", "turned_away", "offline", *TROUBLE)}
+
+
+def _may_overrule(second):
+    """Nobody goes past an open question about honesty, shown in the papers or only claimed."""
+    return all(f["question"] != "honest" for f in second["falls"]) and not any(x.startswith("honest") for x in second.get("unshown", []))
 
 
 def overrule(store, ticker):
@@ -425,12 +444,14 @@ def overrule(store, ticker):
     judged = body_of(p).get("judged") or {}
     if not j or p["place"] != "no" or judged.get("year_end") != p["year_end"] or not json.loads(j["body"]).get("judge"):
         return f"{ticker} hasn't been turned down by a second reader this year, so there is nothing to overrule"
-    body, result = json.loads(j["body"]), json.loads(j["result"])
-    if any(f["question"] == "honest" for f in result["falls"]):
+    body, result = json.loads(j["body"]), json.loads(j["result"] or "{}")
+    if not result.get("falls") or not any(a.get("fell") for a in judged["answers"].values()):
+        return f"{ticker} was turned down by the first reader, so there is nothing to overrule"
+    if not _may_overrule(result):
         return f"{ticker} fell over an open question about honesty. This program doesn't go past that: write its file by hand if you want to follow it (docs/FORMAT.md)"
     body.update(challenge={k: result[k] for k in ("falls", "reason", "against")}, by={**body.get("by", {}), "challenge": f"{result['by']}, overruled by you"})
     with store.whole():
-        store.add_job(f"price:{p['cik']}:{p['year_end']}", "price", ticker, {k: x for k, x in body.items() if k not in ("sums", "checked", "turned_away")})
+        store.add_job(f"price:{p['cik']}:{p['year_end']}", "price", ticker, _onward(body))
         move(store, p["cik"], ticker, p["name"], "price", f"you overruled the second reader, who said: {'; '.join(f['say'] for f in result['falls'])}")
     return f"{p['name']} waits for its price"
 
@@ -445,22 +466,30 @@ def _settled(store, job, kind):
     return True
 
 
+def _not_ours(there, body):
+    return bool(there) and there["status"] != "out" and there.get("notes") != f"funnel {body['key']}"
+
+
 def _priced(store, cfg, net, job, body, a, p, scale):
     if _settled(store, job, "price"):
         return "settled before"
-    mine = store.company(job["ticker"])
-    if mine and mine["status"] != "out" and mine.get("notes") != f"funnel {body['key']}":
+    if _not_ours(store.company(job["ticker"]), body):
         store.leave_job(job["id"], "done", {}, "you put a file of your own on the list")
         return "settled before"
     if a["unsure"]:
         return _yours(store, job, p, f"the reader doesn't trust the figures for a price: {a['unsure']}", a)
     fcf, moved, debt = body["sums"]["free_cash_flow"], sum(x["millions"] for x in a["steps"]), sum(x["millions"] for x in a["debt"])
+    if fcf <= 0 and (moved or debt):
+        return _yours(store, job, p, f"the last twelve months brought no free cash flow ({fcf:,.0f} million), so all of a normal year would come from the reader's steps", a)
     if fcf > 0 and (abs(moved) > BIG_STEPS * fcf or abs(debt) > BIG_DEBT * fcf):
         what = f"steps that move free cash flow by {moved / fcf:+.0%}" if abs(moved) > BIG_STEPS * fcf else f"debt or money of {debt:,.0f} million that the code didn't see"
         return _yours(store, job, p, f"the reader found {what}. That is too much to take without a second look", a)
     try:
         c = research.company_file(store, cfg, p, body, a, scale)
-        watch.add_company(store, cfg, net, c, scale)
+        watch.add_company(store, cfg, net, c, scale, unless=lambda there: _not_ours(there, body))
+    except watch.Taken:
+        store.leave_job(job["id"], "done", {}, "you put a file of your own on the list")
+        return "settled before"
     except (Unclear, watch.Refused, ZeroDivisionError) as e:
         return _yours(store, job, p, f"the sum doesn't work out: {e}", a)
     return _arrived(store, job, body, scale, {"by": body["by"]["price"], **a, "asked": body.get("asked")})
@@ -474,7 +503,7 @@ def _arrived(store, job, body, scale, result):
         if _settled(store, job, "price"):       # the screen threw it out while the sum was made
             c["status"] = "out"
             store.save_company(c)
-            _off(store, c, "it had left the funnel before its price was ready", f"late:{cik}:{body['year_end']}")
+            _off(store, c, "it had left the funnel before its price was ready", f"late:{cik}:{store.stamp[:10]}")
             return "settled before"
         _answered(store, c, body)
         if scale and c["status"] == "becoming" and goals.points(store, c) >= scale["move_up"]["points"]:
@@ -488,7 +517,7 @@ def _arrived(store, job, body, scale, result):
             words += ", from the first way alone: there are no five years of share prices to compare with"
         store.leave_job(job["id"], "done", result)
         move(store, cik, t, p["name"], "list", f"{research.VERDICTS[c['status']]}, {words}. {c['why']}")
-        store.say(f"new:{cik}:{body['year_end']}", f"{p['name']} is new on the list, as {research.VERDICTS[c['status']]}: {words}.\n\n{c['why']}\n"
+        store.say(f"new:{cik}:{store.stamp[:10]}", f"{p['name']} is new on the list, as {research.VERDICTS[c['status']]}: {words}.\n\n{c['why']}\n"
                   f"Against it: {body['challenge']['against'] or body['judge']['against']}\nAll of it: `why {t}`")
     return "on the list"
 
@@ -508,7 +537,7 @@ def _yours(store, job, p, reason, result=None):
     with store.whole():
         store.leave_job(job["id"], "owner", result or {}, reason)
         move(store, p["cik"], p["ticker"], p["name"], "yours", reason)
-        store.say(f"yours:{job['key']}", f"{p['name']} can't go on by itself: {reason}. `why {p['ticker']}` shows what is there.")
+        store.say(f"yours:{job['key']}:{store.stamp[:10]}", f"{p['name']} can't go on by itself: {reason}. `why {p['ticker']}` shows what is there.")
     return "left to you"
 
 
@@ -519,11 +548,12 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
         job = next_job(store, cfg)
         if job is None:
             break
+        job = _renamed(store, market, job)
         t, kind, was = job["ticker"], job["kind"], json.loads(job["body"])
         wait = min(24 * 60, 30 * 2 ** min(job["tries"], 6))
         p = place(store, was["cik"])
 
-        def failed(what, e, body, wait=wait):
+        def failed(what, e):
             """Something went wrong that says so by itself. After six times of the same kind it is yours."""
             reader._log(cfg, t, f"{what}, {type(e).__name__}: {e}")
             now = json.loads(store.one("SELECT body FROM job WHERE id=?", job["id"])["body"])
@@ -535,18 +565,37 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
                 _write(store, job, {**now, what: n})
                 store.give_back(job["id"], f"{what} ({type(e).__name__})", wait)
             done.append((t, f"later: {what}"))
+
+        def offline(e):
+            """Nobody's fault, and it passes: it doesn't count. But when it lasts, you hear of it."""
+            now, today = json.loads(store.one("SELECT body FROM job WHERE id=?", job["id"])["body"]), store.clock().date().isoformat()
+            since = now.setdefault("offline", today)
+            with store.whole():
+                _write(store, job, now)
+                store.give_back(job["id"], "offline", wait)
+                store.tried("research", False, f"Offline: {e}")
+                if (D(today) - D(since)).days >= OFFLINE:
+                    store.say(f"offline:{job['key']}:{since}", f"{p['name']} waits since {since}, because something it needs can't be fetched: {str(e)[:300]}. "
+                              f"It goes on trying. `why {t}` shows what is there.")
+            reader._log(cfg, t, f"Offline: {e}")
+            done.append((t, "later: offline"))
         try:
             made = _made(store, job, scale)
             if made:
                 done.append((t, made))
                 continue
             body, words, question = prepare(store, cfg, market, net, job, src)
+            if body.pop("offline", None) and not body.get("checked"):
+                _write(store, job, body)            # it got through again
             who = raw = None
             if not body.get("checked"):
                 readers = [r for r in cfg["readers"] if kind in r.get("for", KINDS_ASKED)]
                 if kind == "challenge" and len(readers) > 1:    # nobody checks its own case, if there is somebody else: then it waits for them
                     readers = [r for r in readers if r["name"] != body["by"]["judge"]]
                 who, raw = ask(readers, question) if ask else reader.ask(readers, question, log=lambda line, t=t: reader._log(cfg, t, line), secret=secret)
+        except reader.NoUse as e:           # they are there, and can't do this one: the next question may go better
+            failed(TROUBLE[1], e)
+            continue
         except reader.NoReader as e:
             store.give_back(job["id"], "no reader answered", min(wait, 180))
             store.tried("reader", False, "no reader answered")
@@ -561,14 +610,11 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
         except Unclear as e:
             done.append((t, _yours(store, job, p, str(e))))
             continue
-        except Offline as e:                # nobody's fault, and it passes: no count
-            store.give_back(job["id"], "offline", wait)
-            store.tried("research", False, f"Offline: {e}")
-            reader._log(cfg, t, f"Offline: {e}")
-            done.append((t, "later: offline"))
+        except Offline as e:
+            offline(e)
             continue
         except Exception as e:
-            failed("the papers could not be made ready", e, was)
+            failed(TROUBLE[0], e)
             store.tried("research", False, f"{type(e).__name__}: {e}")
             continue
         try:
@@ -580,12 +626,24 @@ def work(store, cfg, market, net, scale=None, most=3, ask=None, src=None):
                 store.tried("reader", True)
             store.tried("research", True)
         except Offline as e:
-            store.give_back(job["id"], "offline", wait)
-            store.tried("research", False, f"Offline: {e}")
-            done.append((t, "later: offline"))
+            offline(e)
         except Exception as e:
-            failed("the answer could not be used", e, body)
+            failed(TROUBLE[2], e)
     return done
+
+
+def _renamed(store, market, job):
+    """A company may change its ticker while it waits. Prices and the list go by the new one."""
+    cik = json.loads(job["body"])["cik"]
+    now = market.one("SELECT ticker,name FROM company WHERE cik=?", cik)
+    if now is None or now["ticker"] == job["ticker"]:
+        return job
+    with store.whole():
+        if not store.company(now["ticker"]) and not store.company(job["ticker"]):
+            store.rename(job["ticker"], now["ticker"])            # its reports are kept under the ticker
+        store.run("UPDATE job SET ticker=? WHERE id=?", now["ticker"], job["id"])
+        store.run("UPDATE place SET ticker=?, name=? WHERE cik=?", now["ticker"], now["name"], cik)
+    return store.one("SELECT * FROM job WHERE id=?", job["id"])
 
 
 def _made(store, job, scale):

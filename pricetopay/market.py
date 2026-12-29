@@ -88,7 +88,7 @@ def _named(j, tags, unit):
     for family in ("us-gaap", "ifrs-full"):
         have = j["facts"].get(family, {})
         for t in tags:
-            facts = (have.get(t, {}).get("units") or {}).get(unit)
+            facts = [f for f in (have.get(t, {}).get("units") or {}).get(unit) or () if f.get("val") is not None]
             if facts:
                 yield t, facts
 
